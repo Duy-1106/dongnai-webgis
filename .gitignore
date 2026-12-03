@@ -1,0 +1,27 @@
+# Dependencies & Next.js build
+node_modules/
+webgis/node_modules/
+webgis/.next/
+webgis/out/
+
+# Environment secrets (KHONG BAO GIO DAY MAT KHAU LEN GITHUB)
+.env
+.env.local
+.env*.local
+webgis/.env
+webgis/.env.local
+webgis/.env*.local
+
+# Python & OS cache
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log
+
+# Du lieu tho dung luong lon / ban sao tam
+data/01_raw/boundary/gadm41_VNM.gpkg
+data/01_raw/sentinel2/
+data/01_raw/dem/
+data/01_raw/reference/
+geoserver_cloud/

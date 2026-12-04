@@ -2,7 +2,8 @@ FROM docker.osgeo.org/geoserver:2.26.2
 
 USER root
 
-RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /tmp && chmod 1777 /tmp && \
+    apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 
 # Tao trang healthcheck / de Railway/Cloud nhan trang thai Healthy ngay lap tuc
 RUN mkdir -p /usr/local/tomcat/webapps/ROOT && \

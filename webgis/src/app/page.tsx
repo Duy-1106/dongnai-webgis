@@ -25,9 +25,6 @@ import {
   X,
 } from "lucide-react";
 import AnalyticsPanel from "@/components/AnalyticsPanel";
-import DeerMascot from "@/components/DeerMascot";
-import GeoChatbot from "@/components/GeoChatbot";
-import type { ChatMapAction } from "@/app/api/chat/route";
 import {
   CAMERA_PRESETS_3D,
   type BasemapType,
@@ -116,10 +113,9 @@ export default function HomePage() {
     seq: number;
   } | null>(null);
 
-  // Bo cuc linh hoat: bat/tat Sidebar trai, Panel Thong ke phai & Tro ly Chat
+  // Bo cuc linh hoat: bat/tat Sidebar trai & Panel Thong ke phai
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [showAnalytics, setShowAnalytics] = useState<boolean>(true);
-  const [chatOpen, setChatOpen] = useState<boolean>(false);
 
   // Tu dong thu gon 2 bang ben khi mo tren dien thoai de hien toan man hinh ban do
   useEffect(() => {
@@ -138,7 +134,6 @@ export default function HomePage() {
       const next = !prev;
       if (isSmall && next) {
         setShowAnalytics(false);
-        setChatOpen(false);
       }
       return next;
     });
@@ -150,38 +145,9 @@ export default function HomePage() {
       const next = !prev;
       if (isSmall && next) {
         setSidebarOpen(false);
-        setChatOpen(false);
       }
       return next;
     });
-  };
-
-  const handleToggleChat = () => {
-    const isSmall = typeof window !== "undefined" && window.innerWidth < 1024;
-    setChatOpen((prev) => {
-      const next = !prev;
-      if (isSmall && next) {
-        setSidebarOpen(false);
-        setShowAnalytics(false);
-      }
-      return next;
-    });
-  };
-
-  const handleChatAction = (act: ChatMapAction) => {
-    if (act.unitGid) setSelectedUnitGid(act.unitGid);
-    if (act.viewMode) {
-      setViewMode(act.viewMode);
-      if (act.viewMode === "3d") {
-        setLayerMode("landcover");
-        setCompareStyle("off");
-      }
-    }
-    if (act.layerMode) {
-      setLayerMode(act.layerMode);
-      if (act.layerMode === "change") setCompareStyle("off");
-    }
-    if (act.ecoOverlay) setEcoOverlay(act.ecoOverlay);
   };
 
   useEffect(() => {
@@ -301,18 +267,6 @@ export default function HomePage() {
           </select>
 
           <button
-            onClick={handleToggleChat}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
-              chatOpen
-                ? "border-amber-400 bg-amber-500 text-slate-950 shadow-sm"
-                : "border-amber-500/40 bg-slate-800 text-amber-300 active:bg-slate-700"
-            }`}
-            title="Mở Nai Chatbot"
-          >
-            <DeerMascot className="h-5 w-5" />
-          </button>
-
-          <button
             onClick={handleToggleAnalytics}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
               showAnalytics
@@ -388,7 +342,7 @@ export default function HomePage() {
             </h1>
           </div>
 
-          {/* Ben phai: Chon don vi hanh chinh + Nai Chatbot + Nut Thong ke */}
+          {/* Ben phai: Chon don vi hanh chinh + Nut Thong ke */}
           <div className="flex shrink-0 items-center gap-2">
             <select
               value={selectedUnitGid}
@@ -404,19 +358,6 @@ export default function HomePage() {
                 </option>
               ))}
             </select>
-
-            <button
-              onClick={handleToggleChat}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-                chatOpen
-                  ? "border-amber-400 bg-amber-500 text-slate-950 shadow-sm"
-                  : "border-amber-500/40 bg-slate-800 text-amber-300 hover:bg-slate-700"
-              }`}
-              title="Mở Nai Chatbot — Trợ lý dữ liệu Đồng Nai"
-            >
-              <DeerMascot className="h-5 w-5 shrink-0" />
-              <span>Nai Chatbot</span>
-            </button>
 
             <button
               onClick={handleToggleAnalytics}
@@ -1056,15 +997,6 @@ export default function HomePage() {
           />
         )}
       </div>
-
-      {/* Tro ly hoi dap du lieu PostGIS (thu gon tren Header khi khong dung) */}
-      <GeoChatbot
-        open={chatOpen}
-        onClose={() => setChatOpen(false)}
-        selectedUnitGid={selectedUnitGid}
-        activeYear={year}
-        onExecuteAction={handleChatAction}
-      />
     </div>
   );
 }

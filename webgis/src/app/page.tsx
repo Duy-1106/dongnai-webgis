@@ -121,6 +121,53 @@ export default function HomePage() {
   const [showAnalytics, setShowAnalytics] = useState<boolean>(true);
   const [chatOpen, setChatOpen] = useState<boolean>(false);
 
+  // Tu dong thu gon 2 bang ben khi mo tren dien thoai de hien toan man hinh ban do
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      if (window.innerWidth < 1024) {
+        setSidebarOpen(false);
+        setShowAnalytics(false);
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  const handleToggleSidebar = () => {
+    const isSmall = typeof window !== "undefined" && window.innerWidth < 1024;
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      if (isSmall && next) {
+        setShowAnalytics(false);
+        setChatOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAnalytics = () => {
+    const isSmall = typeof window !== "undefined" && window.innerWidth < 1024;
+    setShowAnalytics((prev) => {
+      const next = !prev;
+      if (isSmall && next) {
+        setSidebarOpen(false);
+        setChatOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleChat = () => {
+    const isSmall = typeof window !== "undefined" && window.innerWidth < 1024;
+    setChatOpen((prev) => {
+      const next = !prev;
+      if (isSmall && next) {
+        setSidebarOpen(false);
+        setShowAnalytics(false);
+      }
+      return next;
+    });
+  };
+
   const handleChatAction = (act: ChatMapAction) => {
     if (act.unitGid) setSelectedUnitGid(act.unitGid);
     if (act.viewMode) {
@@ -183,15 +230,32 @@ export default function HomePage() {
   }, [isPlaying]);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
-      {/* Header can giua trang trong voi Logo chinh thuc tinh Dong Nai */}
-      <header className="grid h-14 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-3 border-b border-slate-800 bg-slate-900 px-3 text-white shadow-sm">
-        {/* Ben trai: Thu gon Sidebar + Chuyen doi 2D / 3D */}
-        <div className="flex items-center gap-2">
+    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-slate-100">
+      {/* ==================== HEADER RESPONSIVE (MOBILE 2 HANG DE BAM / DESKTOP 1 HANG CAN GIUA) ==================== */}
+      <header className="shrink-0 border-b border-slate-800 bg-slate-900 text-white shadow-sm">
+        {/* Mobile & Tablet (< 1024px): Hang 1 Logo + Tieu de can giua sach se */}
+        <div className="flex items-center justify-center gap-2 px-3 py-1.5 lg:hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo-dongnai.webp"
+            alt="Biểu trưng tỉnh Đồng Nai"
+            className="h-7 w-7 shrink-0 rounded-full bg-white/95 object-contain p-0.5 shadow-sm ring-1 ring-white/30"
+          />
+          <h1 className="truncate text-[12.5px] font-extrabold tracking-wide uppercase text-white">
+            WebGIS Lớp phủ Đất tỉnh Đồng Nai
+          </h1>
+        </div>
+
+        {/* Mobile & Tablet (< 1024px): Hang 2 Thanh nut dieu khien lon, de bam bang ngon cai */}
+        <div className="flex items-center gap-1.5 border-t border-slate-800/90 bg-slate-950/45 px-2 py-1.5 lg:hidden">
           <button
-            onClick={() => setSidebarOpen((v) => !v)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
-            title={sidebarOpen ? "Thu gọn bảng điều khiển trái" : "Mở bảng điều khiển trái"}
+            onClick={handleToggleSidebar}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
+              sidebarOpen
+                ? "border-sky-500 bg-sky-600 text-white"
+                : "border-slate-700 bg-slate-800 text-slate-200 active:bg-slate-700"
+            }`}
+            title={sidebarOpen ? "Thu gọn bảng điều khiển" : "Mở bảng điều khiển"}
           >
             {sidebarOpen ? (
               <PanelLeftClose className="h-4 w-4" />
@@ -200,16 +264,13 @@ export default function HomePage() {
             )}
           </button>
 
-          <div className="flex rounded-lg border border-slate-700 bg-slate-800 p-0.5 text-xs font-bold">
+          <div className="flex h-9 shrink-0 items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5 text-xs font-bold">
             <button
               onClick={() => setViewMode("2d")}
-              className={`flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                viewMode === "2d"
-                  ? "bg-sky-600 text-white shadow-sm"
-                  : "text-slate-300 hover:text-white"
+              className={`flex h-full items-center gap-1 rounded-md px-2 transition ${
+                viewMode === "2d" ? "bg-sky-600 text-white shadow-sm" : "text-slate-300"
               }`}
             >
-              <MapIcon className="h-3.5 w-3.5" />
               2D
             </button>
             <button
@@ -218,64 +279,46 @@ export default function HomePage() {
                 setLayerMode("landcover");
                 setCompareStyle("off");
               }}
-              className={`flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                viewMode === "3d"
-                  ? "bg-amber-500 text-slate-950 shadow-sm"
-                  : "text-slate-300 hover:text-white"
+              className={`flex h-full items-center gap-1 rounded-md px-2 transition ${
+                viewMode === "3d" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-slate-300"
               }`}
             >
-              <Box className="h-3.5 w-3.5" />
               3D
             </button>
           </div>
-        </div>
 
-        {/* Chinh giua: Logo tinh Dong Nai + Tieu de sach se, trang trong */}
-        <div className="flex min-w-0 items-center justify-center gap-2.5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/logo-dongnai.webp"
-            alt="Biểu trưng tỉnh Đồng Nai"
-            className="h-10 w-10 shrink-0 rounded-full bg-white/95 object-contain p-0.5 shadow-sm ring-1 ring-white/30"
-          />
-          <h1 className="truncate text-xs sm:text-sm md:text-[15px] font-extrabold tracking-wide uppercase text-white">
-            WebGIS Giám sát Biến động Lớp phủ Đất tỉnh Đồng Nai
-          </h1>
-        </div>
-
-        {/* Ben phai: Chon don vi hanh chinh + Nut Thong ke */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <select
             value={selectedUnitGid}
             onChange={(e) => setSelectedUnitGid(e.target.value)}
             aria-label="Chọn đơn vị hành chính"
-            className="max-w-[130px] sm:max-w-[180px] rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-white outline-none focus:border-sky-400"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2 text-xs font-medium text-white outline-none focus:border-sky-400"
           >
             {overview?.units.map((u) => (
               <option key={u.unit_gid} value={u.unit_gid}>
-                {u.sort_order === 0
-                  ? `${u.unit_name}`
-                  : `#${u.sort_order} • ${u.unit_name}`}
+                {u.sort_order === 0 ? `${u.unit_name}` : `#${u.sort_order} • ${u.unit_name}`}
               </option>
             ))}
           </select>
 
           <button
-            onClick={() => setChatOpen((v) => !v)}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+            onClick={handleToggleChat}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
               chatOpen
                 ? "border-amber-400 bg-amber-500 text-slate-950 shadow-sm"
-                : "border-amber-500/40 bg-slate-800 text-amber-300 hover:bg-slate-700"
+                : "border-amber-500/40 bg-slate-800 text-amber-300 active:bg-slate-700"
             }`}
-            title="Mở Nai Chatbot — Trợ lý dữ liệu Đồng Nai"
+            title="Mở Nai Chatbot"
           >
-            <DeerMascot className="h-5 w-5 shrink-0" />
-            <span className="hidden md:inline">Nai Chatbot</span>
+            <DeerMascot className="h-5 w-5" />
           </button>
 
           <button
-            onClick={() => setShowAnalytics((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:bg-slate-700"
+            onClick={handleToggleAnalytics}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
+              showAnalytics
+                ? "border-sky-500 bg-sky-600 text-white"
+                : "border-slate-700 bg-slate-800 text-sky-300 active:bg-slate-700"
+            }`}
             title={showAnalytics ? "Ẩn bảng thống kê" : "Mở bảng thống kê"}
           >
             {showAnalytics ? (
@@ -283,8 +326,111 @@ export default function HomePage() {
             ) : (
               <PanelRightOpen className="h-4 w-4" />
             )}
-            <span className="hidden sm:inline">Thống kê</span>
           </button>
+        </div>
+
+        {/* Desktop (>= 1024px): 1 hang can giua trang trong */}
+        <div className="hidden h-14 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 lg:grid">
+          {/* Ben trai: Thu gon Sidebar + Chuyen doi 2D / 3D */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleToggleSidebar}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+              title={sidebarOpen ? "Thu gọn bảng điều khiển trái" : "Mở bảng điều khiển trái"}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="h-4 w-4" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4" />
+              )}
+            </button>
+
+            <div className="flex rounded-lg border border-slate-700 bg-slate-800 p-0.5 text-xs font-bold">
+              <button
+                onClick={() => setViewMode("2d")}
+                className={`flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                  viewMode === "2d"
+                    ? "bg-sky-600 text-white shadow-sm"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <MapIcon className="h-3.5 w-3.5" />
+                2D
+              </button>
+              <button
+                onClick={() => {
+                  setViewMode("3d");
+                  setLayerMode("landcover");
+                  setCompareStyle("off");
+                }}
+                className={`flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                  viewMode === "3d"
+                    ? "bg-amber-500 text-slate-950 shadow-sm"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Box className="h-3.5 w-3.5" />
+                3D
+              </button>
+            </div>
+          </div>
+
+          {/* Chinh giua: Logo tinh Dong Nai + Tieu de sach se, trang trong */}
+          <div className="flex min-w-0 items-center justify-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo-dongnai.webp"
+              alt="Biểu trưng tỉnh Đồng Nai"
+              className="h-10 w-10 shrink-0 rounded-full bg-white/95 object-contain p-0.5 shadow-sm ring-1 ring-white/30"
+            />
+            <h1 className="truncate text-[15px] font-extrabold tracking-wide uppercase text-white">
+              WebGIS Giám sát Biến động Lớp phủ Đất tỉnh Đồng Nai
+            </h1>
+          </div>
+
+          {/* Ben phai: Chon don vi hanh chinh + Nai Chatbot + Nut Thong ke */}
+          <div className="flex shrink-0 items-center gap-2">
+            <select
+              value={selectedUnitGid}
+              onChange={(e) => setSelectedUnitGid(e.target.value)}
+              aria-label="Chọn đơn vị hành chính"
+              className="max-w-[180px] rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-white outline-none focus:border-sky-400"
+            >
+              {overview?.units.map((u) => (
+                <option key={u.unit_gid} value={u.unit_gid}>
+                  {u.sort_order === 0
+                    ? `${u.unit_name}`
+                    : `#${u.sort_order} • ${u.unit_name}`}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={handleToggleChat}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                chatOpen
+                  ? "border-amber-400 bg-amber-500 text-slate-950 shadow-sm"
+                  : "border-amber-500/40 bg-slate-800 text-amber-300 hover:bg-slate-700"
+              }`}
+              title="Mở Nai Chatbot — Trợ lý dữ liệu Đồng Nai"
+            >
+              <DeerMascot className="h-5 w-5 shrink-0" />
+              <span>Nai Chatbot</span>
+            </button>
+
+            <button
+              onClick={handleToggleAnalytics}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:bg-slate-700"
+              title={showAnalytics ? "Ẩn bảng thống kê" : "Mở bảng thống kê"}
+            >
+              {showAnalytics ? (
+                <PanelRightClose className="h-4 w-4" />
+              ) : (
+                <PanelRightOpen className="h-4 w-4" />
+              )}
+              <span>Thống kê</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -294,14 +440,14 @@ export default function HomePage() {
         {sidebarOpen && (
           <div
             onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 z-[490] bg-black/40 md:hidden"
+            className="fixed inset-0 z-[490] bg-black/40 lg:hidden"
           />
         )}
 
         {/* Sidebar trai ngu canh (2D chi hien 2D, 3D chi hien 3D) */}
         {sidebarOpen && (
-          <aside className="fixed inset-y-0 left-0 z-[500] flex w-64 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-200 bg-white p-3 text-slate-800 shadow-2xl md:static md:z-auto md:w-60 md:shadow-none">
-            <div className="flex items-center justify-between md:hidden border-b border-slate-100 pb-2">
+          <aside className="fixed inset-y-0 left-0 z-[500] flex w-64 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-200 bg-white p-3 text-slate-800 shadow-2xl lg:static lg:z-auto lg:w-60 lg:shadow-none">
+            <div className="flex items-center justify-between lg:hidden border-b border-slate-100 pb-2">
               <span className="text-xs font-bold uppercase text-slate-700">
                 {viewMode === "3d" ? "Điều khiển 3D" : "Điều khiển 2D"}
               </span>

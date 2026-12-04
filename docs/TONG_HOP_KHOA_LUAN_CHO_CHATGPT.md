@@ -18,7 +18,7 @@
 - **Hệ thống chạy trực tuyến (Production Cloud):**
   - **WebGIS Live (Vercel HTTPS):** https://dongnai-webgis.vercel.app
   - **GeoServer WMS Cloud (Railway Docker HTTPS):** https://dongnai-webgis-production.up.railway.app/geoserver
-  - **CSDL Không gian Cloud:** PostgreSQL 16 / PostGIS 3.x trên **Neon Cloud (Singapore)** — 14 bảng + 4 View.
+  - **CSDL Không gian Cloud:** PostgreSQL 16 / PostGIS 3.x trên **Neon Cloud (Singapore)** — 15 bảng vật lý (`13` ràng buộc khóa ngoại `FOREIGN KEY`) + 4 View.
   - **Mã nguồn GitHub:** https://github.com/Duy-1106/dongnai-webgis
 
 ---
@@ -46,7 +46,7 @@
    - Huấn luyện và đối sánh 3 thuật toán học máy có giám sát (**Random Forest 150 cây**, **SVM nhân RBF**, **CART**) trên tập mẫu độc lập chia tỷ lệ **70/30** (`1.079` mẫu huấn luyện / `471` mẫu kiểm định).
    - Xuất 6 ảnh phân loại 5 lớp phủ 10 m (`dongnai_landcover_2020..2025_10m.tif`), 1 ảnh biến động 2020–2025 (`dongnai_change_2020_2025_10m.tif`), lưới điểm nóng 1 km (`dongnai_hotspots_1km.geojson`), lưới đô thị 3D (`dongnai_urban_3d_1km.csv`), lưới sinh thái NDVI/NDWI (`dongnai_ndvi_ecology_1km.csv`) và các bảng thống kê CSV.
 2. **Tầng lưu trữ không gian (PostgreSQL 16 + PostGIS — Neon Cloud & Local):**
-   - **14 bảng + 4 View**: `landcover_classes`, `area_stats`, `transition_matrix` (đủ 15 cặp năm), `district_ranking`, `model_evaluation`, `admin_province`, `admin_districts`, `change_hotspots_1km`, `osm_roads_ref`, `osm_waterways_ref`, `osm_lakes_ref`, `urban_3d_grid_1km`, `ecology_grid_1km`, `esv_coefficients`; các View `v_districts_summary`, `v_urban_3d_by_district`, `v_ecology_by_district`, `v_esv_annual`.
+   - **15 bảng + 4 View (`13` ràng buộc khóa ngoại `FOREIGN KEY`):** `admin_units` (danh mục chuẩn 1 tỉnh + 11 huyện/TP, tự tham chiếu `parent_gid`), `landcover_classes`, `area_stats`, `transition_matrix` (đủ 15 cặp năm), `district_ranking`, `model_evaluation`, `admin_province`, `admin_districts`, `change_hotspots_1km`, `osm_roads_ref`, `osm_waterways_ref`, `osm_lakes_ref`, `urban_3d_grid_1km`, `ecology_grid_1km`, `esv_coefficients`; các View `v_districts_summary`, `v_urban_3d_by_district`, `v_ecology_by_district`, `v_esv_annual`.
    - Đánh chỉ mục không gian **GiST** trên toàn bộ cột hình học (`geom`) để truy vấn `ST_Intersects`, `ST_Intersection`, `ST_LineInterpolatePoint` dưới 100 ms.
 3. **Tầng xuất bản bản đồ chuẩn OGC (GeoServer 2.26.2 Docker trên Railway Cloud):**
    - Tự động tối ưu 7 ảnh GeoTIFF 10 m thành dạng **Tiled + Overviews (kim tự tháp 2, 4, 8, 16, 32, phép lấy mẫu `nearest` giữ nguyên mã lớp 1–5)** bằng `gdal_translate` & `gdaladdo` để tăng tốc đọc WMS ~50 lần.

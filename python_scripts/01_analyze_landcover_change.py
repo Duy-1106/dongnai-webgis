@@ -3,7 +3,7 @@ import json
 import os
 import time
 import numpy as np
-from osgeo import gdal, ogr, osr
+from osgeo import gdal, ogr, osr  # type: ignore[import-not-found]
 
 gdal.UseExceptions()
 

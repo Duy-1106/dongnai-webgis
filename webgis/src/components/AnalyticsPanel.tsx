@@ -18,9 +18,8 @@ import {
   ArrowRight,
   Award,
   BarChart3,
-  Cpu,
-  Database,
   Download,
+  FileText,
   Grid3X3,
   Leaf,
   Loader2,
@@ -35,7 +34,7 @@ import type {
   StatsResponse,
 } from "@/types/webgis";
 
-type TabId = "overview" | "matrix" | "ranking" | "ecology" | "models";
+type TabId = "overview" | "matrix" | "ranking" | "ecology";
 
 const SHORT_NAMES: Record<number, string> = {
   1: "Đô thị",
@@ -224,44 +223,155 @@ export default function AnalyticsPanel({
     URL.revokeObjectURL(url);
   };
 
-  // Du lieu bieu do so sanh 3 mo hinh RF / SVM / CART
-  const modelF1ChartData = useMemo(() => {
-    if (!overview?.models.length) return [];
-    const byCode = new Map(overview.models.map((m) => [m.model_code, m]));
-    const rf = byCode.get("RF");
-    const svm = byCode.get("SVM");
-    const cart = byCode.get("CART");
-    return [
-      { metric: "OA (%)", RF: rf?.oa_pct ?? 0, SVM: svm?.oa_pct ?? 0, CART: cart?.oa_pct ?? 0 },
-      { metric: "Macro-F1", RF: rf?.macro_f1_pct ?? 0, SVM: svm?.macro_f1_pct ?? 0, CART: cart?.macro_f1_pct ?? 0 },
-      { metric: "Đô thị", RF: rf?.f1_built_pct ?? 0, SVM: svm?.f1_built_pct ?? 0, CART: cart?.f1_built_pct ?? 0 },
-      { metric: "Nông nghiệp", RF: rf?.f1_agri_pct ?? 0, SVM: svm?.f1_agri_pct ?? 0, CART: cart?.f1_agri_pct ?? 0 },
-      { metric: "Rừng/CLN", RF: rf?.f1_forest_pct ?? 0, SVM: svm?.f1_forest_pct ?? 0, CART: cart?.f1_forest_pct ?? 0 },
-      { metric: "Đất trống", RF: rf?.f1_bare_pct ?? 0, SVM: svm?.f1_bare_pct ?? 0, CART: cart?.f1_bare_pct ?? 0 },
-    ];
-  }, [overview]);
+  // Xuat bao cao tong hop tu dong chuan in A4 / Luu PDF theo khu vuc dang chon
+  const handlePrintPdfReport = async () => {
+    if (!stats || !kpi) return;
+    let ecoHtml = "";
+    try {
+      const res = await fetch(
+        `/api/ecology?unit_gid=${encodeURIComponent(stats.unit_gid)}&scheme=costanza_1997`
+      );
+      if (res.ok) {
+        const eco = await res.json();
+        const es = eco?.summary;
+        if (es) {
+          ecoHtml = `
+            <h3>3. Đánh giá Sức khỏe &amp; Giá trị Dịch vụ Hệ sinh thái (ESV — Costanza 1997)</h3>
+            <table>
+              <thead><tr><th>Chỉ số sinh thái</th><th>Giá trị</th><th>Ghi chú</th></tr></thead>
+              <tbody>
+                <tr><td>Chỉ báo Sức khỏe Sinh thái (EHI)</td><td><strong>${Number(es.avg_ehi_score).toFixed(1)} / 100</strong></td><td>NDVI 2025 = ${Number(es.ndvi_2025).toFixed(3)} (Δ ${Number(es.ndvi_delta_20_25) >= 0 ? "+" : ""}${Number(es.ndvi_delta_20_25).toFixed(3)})</td></tr>
+                <tr><td>Điểm nóng suy giảm sinh thái (1 km)</td><td><strong>${es.eco_hotspot_cells} ô</strong></td><td>${es.severe_drop_cells} ô suy giảm nghiêm trọng (ΔNDVI ≤ -0,12)</td></tr>
+                <tr><td>Tổng giá trị ESV năm 2025</td><td><strong>$${Number(es.esv_2025_mil_usd).toFixed(2)} triệu USD/năm</strong></td><td>Biến động 2020–2025: ${Number(es.esv_delta_mil_usd) >= 0 ? "+" : ""}$${Number(es.esv_delta_mil_usd).toFixed(2)}M (${Number(es.esv_delta_pct).toFixed(1)}%)</td></tr>
+                <tr><td>Tổn thất ESV trực tiếp do đô thị hóa</td><td><strong style="color:#b91c1c">-$${Number(es.urban_conversion_esv_loss_mil_usd).toFixed(2)} triệu USD/năm</strong></td><td>Rừng→Đô thị: ${fmtHa(Number(es.forest_to_urban_ha), 1)} ha; NN→Đô thị: ${fmtHa(Number(es.agri_to_urban_ha), 1)} ha</td></tr>
+              </tbody>
+            </table>`;
+        }
+      }
+    } catch {
+      // Bo qua neu khong tai duoc thong tin sinh thai bo tro
+    }
+
+    const rows2020 = stats.areaByYear.filter((r) => r.year === 2020);
+    const rows2025 = stats.areaByYear.filter((r) => r.year === 2025);
+    const tableRows = [1, 2, 3, 4, 5]
+      .map((cid) => {
+        const r20 = rows2020.find((r) => r.class_id === cid);
+        const r25 = rows2025.find((r) => r.class_id === cid);
+        const ha20 = r20?.area_ha ?? 0;
+        const ha25 = r25?.area_ha ?? 0;
+        const delta = ha25 - ha20;
+        const name = classMap.get(cid)?.name || `Lớp ${cid}`;
+        return `<tr>
+          <td>${cid}. ${name}</td>
+          <td style="text-align:right">${fmtHa(ha20, 1)}</td>
+          <td style="text-align:right">${(r20?.area_pct ?? 0).toFixed(2)}%</td>
+          <td style="text-align:right">${fmtHa(ha25, 1)}</td>
+          <td style="text-align:right">${(r25?.area_pct ?? 0).toFixed(2)}%</td>
+          <td style="text-align:right;font-weight:700;color:${delta >= 0 ? "#15803d" : "#b91c1c"}">${delta >= 0 ? "+" : ""}${fmtHa(delta, 1)}</td>
+        </tr>`;
+      })
+      .join("");
+
+    const flowsHtml = topFlows
+      .map(
+        (f, i) =>
+          `<tr><td>#${i + 1}</td><td>${SHORT_NAMES[f.from]} → ${SHORT_NAMES[f.to]}</td><td style="text-align:right"><strong>${fmtHa(f.ha, 1)} ha</strong></td><td style="text-align:right">${f.pct.toFixed(1)}%</td></tr>`
+      )
+      .join("");
+
+    const win = window.open("", "_blank", "width=900,height=780");
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Báo cáo biến động lớp phủ - ${stats.unit_name}</title>
+  <style>
+    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 28px 36px; line-height: 1.45; font-size: 13px; }
+    .hdr { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; }
+    .hdr img { width: 54px; height: 54px; object-fit: contain; }
+    h1 { font-size: 17px; margin: 0; text-transform: uppercase; }
+    .sub { font-size: 12px; color: #475569; margin-top: 2px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
+    .kpi { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; background: #f8fafc; }
+    .kpi .lbl { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .kpi .val { font-size: 16px; font-weight: 800; margin-top: 2px; }
+    h3 { font-size: 14px; margin: 18px 0 8px; color: #0369a1; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+    th { background: #f1f5f9; text-align: left; }
+    .ft { margin-top: 22px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+    @media print { .no-print { display: none; } body { margin: 14px; } }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="text-align:right;margin-bottom:10px">
+    <button onclick="window.print()" style="background:#0284c7;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-weight:700;cursor:pointer">In / Lưu file PDF (A4)</button>
+  </div>
+  <div class="hdr">
+    <img src="${window.location.origin}/logo-dongnai.webp" alt="Logo Đồng Nai" />
+    <div>
+      <h1>Báo cáo Biến động Lớp phủ Đất — ${stats.unit_name}</h1>
+      <div class="sub">Giai đoạn giám sát: 2020 – 2025 • Hệ thống WebGIS tỉnh Đồng Nai • Ngày xuất: ${new Date().toLocaleDateString("vi-VN")}</div>
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Tổng diện tích hợp lệ</div><div class="val">${fmtHa(kpi.totalHa, 0)} ha</div></div>
+    <div class="kpi"><div class="lbl">Đất đô thị (2025)</div><div class="val">${fmtHa(kpi.urban2025, 0)} ha</div><div style="font-size:11px;color:#b91c1c">${fmtSignedHa(kpi.urbanDelta)}</div></div>
+    <div class="kpi"><div class="lbl">Rừng / Cây lâu năm</div><div class="val">${fmtHa(kpi.forest2025, 0)} ha</div><div style="font-size:11px;color:#15803d">${fmtSignedHa(kpi.forestDelta)}</div></div>
+    <div class="kpi"><div class="lbl">Đất nông nghiệp</div><div class="val">${fmtHa(kpi.agri2025, 0)} ha</div><div style="font-size:11px;color:#b45309">${fmtSignedHa(kpi.agriDelta)}</div></div>
+  </div>
+  <h3>1. Cơ cấu &amp; Biến động 5 nhóm lớp phủ (2020 – 2025)</h3>
+  <table>
+    <thead><tr><th>Nhóm lớp phủ</th><th style="text-align:right">2020 (ha)</th><th style="text-align:right">2020 (%)</th><th style="text-align:right">2025 (ha)</th><th style="text-align:right">2025 (%)</th><th style="text-align:right">Biến động (ha)</th></tr></thead>
+    <tbody>${tableRows}</tbody>
+  </table>
+  <h3>2. Top 5 luồng chuyển đổi mạnh nhất (${yearFrom} → ${yearTo})</h3>
+  <table>
+    <thead><tr><th>Hạng</th><th>Hướng chuyển đổi</th><th style="text-align:right">Diện tích</th><th style="text-align:right">Tỷ lệ so với lớp gốc</th></tr></thead>
+    <tbody>${flowsHtml}</tbody>
+  </table>
+  ${ecoHtml}
+  <div class="ft">
+    <span>Nguồn dữ liệu: Phân loại lớp phủ 10 m (Random Forest, OA = 88,96%) • PostGIS</span>
+    <span>Sinh viên thực hiện: Phạm Hồng Duy (HCMUNRE)</span>
+  </div>
+</body>
+</html>`);
+    win.document.close();
+  };
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-[520] flex h-full w-full max-w-[440px] shrink-0 flex-col border-l border-slate-200 bg-white text-slate-800 shadow-2xl lg:static lg:z-auto lg:w-[440px] lg:shadow-none">
-      {/* Thanh tieu de Panel + Nut xuat CSV */}
+    <aside className="fixed inset-y-0 right-0 z-[520] flex h-full w-full max-w-[395px] shrink-0 flex-col border-l border-slate-200 bg-white text-slate-800 shadow-2xl lg:static lg:z-auto lg:w-[390px] lg:shadow-none">
+      {/* Thanh tieu de Panel + Nut xuat CSV & PDF */}
       <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3.5 py-2.5">
         <div className="min-w-0">
           <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
-            Phân tích &amp; Thống kê PostGIS
+            Thống kê
           </div>
           <div className="truncate text-sm font-bold text-slate-900">
-            {stats?.unit_name || "Đang tải dữ liệu..."}
+            {stats?.unit_name || "Đang tải..."}
           </div>
         </div>
         <div className="flex items-center gap-1.5">
           <button
+            onClick={handlePrintPdfReport}
+            disabled={!stats || !kpi}
+            title="Tạo báo cáo phân tích tự động & In/Lưu PDF chuẩn A4"
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-600 bg-sky-600 px-2 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            PDF
+          </button>
+          <button
             onClick={handleExportCsv}
             disabled={!stats}
-            title="Xuất file CSV báo cáo thống kê cho Excel"
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+            title="Xuất bảng số liệu CSV cho Excel"
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-emerald-600 bg-emerald-600 px-2 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
-            Xuất CSV
+            CSV
           </button>
           {onClose && (
             <button
@@ -275,15 +385,14 @@ export default function AnalyticsPanel({
         </div>
       </div>
 
-      {/* 5 Tab chuyen doi */}
-      <div className="grid grid-cols-5 border-b border-slate-200 bg-white text-[10.5px] font-semibold">
+      {/* 4 Tab chuyen doi sach gon */}
+      <div className="grid grid-cols-4 border-b border-slate-200 bg-white text-[11px] font-semibold">
         {(
           [
             { id: "overview", label: "Diễn biến", icon: BarChart3 },
             { id: "matrix", label: "Ma trận", icon: Grid3X3 },
             { id: "ranking", label: "11 Huyện", icon: Award },
             { id: "ecology", label: "Sinh thái", icon: Leaf },
-            { id: "models", label: "AI", icon: Cpu },
           ] as { id: TabId; label: string; icon: typeof BarChart3 }[]
         ).map((tab) => {
           const Icon = tab.icon;
@@ -464,6 +573,47 @@ export default function AnalyticsPanel({
                 ))}
               </div>
             </div>
+
+            {/* Du bao xu the 2030 theo mo hinh Chuoi Markov (tu ma tran 2020->2025) */}
+            {stats?.forecast2030 && stats.forecast2030.length > 0 && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-bold text-indigo-950">
+                    Dự báo xu thế năm 2030 (Chuỗi Markov)
+                  </span>
+                  <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">
+                    Mô phỏng
+                  </span>
+                </div>
+                <div className="divide-y divide-indigo-100/80 text-[11px]">
+                  {stats.forecast2030.map((f) => (
+                    <div key={f.class_id} className="flex items-center justify-between py-1">
+                      <span className="flex items-center gap-1.5 text-slate-700">
+                        <span
+                          className="h-2.5 w-2.5 rounded-sm"
+                          style={{ backgroundColor: classMap.get(f.class_id)?.color }}
+                        />
+                        {SHORT_NAMES[f.class_id] || f.class_name}
+                      </span>
+                      <span className="font-mono text-slate-900">
+                        <strong>{fmtHa(f.area_2030_ha, 0)} ha</strong>{" "}
+                        <span
+                          className={`text-[10px] font-semibold ${
+                            f.delta_25_30_ha >= 0 ? "text-emerald-700" : "text-red-700"
+                          }`}
+                        >
+                          ({f.delta_25_30_ha >= 0 ? "+" : ""}
+                          {fmtHa(f.delta_25_30_ha, 0)})
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[9.5px] leading-snug text-indigo-900/75">
+                  * Kịch bản xu thế cơ sở (A₂₀₃₀ = A₂₀₂₅ × P₂₀₂₀→₂₀₂₅) tính từ ma trận chuyển đổi thực nghiệm, chưa xét điều chỉnh quy hoạch mới.
+                </p>
+              </div>
+            )}
           </>
         )}
 
@@ -713,30 +863,6 @@ export default function AnalyticsPanel({
               </table>
             </div>
 
-            {/* Thong tin nguon du lieu & co so khoa hoc */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-[11px] space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <Database className="h-3.5 w-3.5 text-sky-600" />
-                Nguồn dữ liệu &amp; Chuẩn hóa hệ thống
-              </div>
-              <ul className="space-y-1 text-slate-600 leading-relaxed">
-                <li>
-                  • <strong>Ảnh vệ tinh:</strong> Sentinel-2 SR Harmonized (2020–2025, độ phân giải 10 m, lọc mây + tổng hợp median trên GEE).
-                </li>
-                <li>
-                  • <strong>Đặc trưng đầu vào:</strong> Kênh phổ Sentinel-2 + NDVI, NDWI, NDBI, BSI + Copernicus DEM GLO-30 (chuẩn hóa về lưới 10 m, UTM Zone 48N — EPSG:32648).
-                </li>
-                <li>
-                  • <strong>Ranh giới hành chính:</strong> GADM v4.1 — tỉnh Đồng Nai (11 huyện/TP theo ranh giới trước sáp nhập 2025).
-                </li>
-                <li>
-                  • <strong>Lớp nền tham khảo:</strong> Đường giao thông &amp; Sông, suối, hồ từ OpenStreetMap (ODbL 1.0, hiện trạng tham khảo); Địa hình Hillshade từ Esri / OpenTopoMap.
-                </li>
-                <li>
-                  • <strong>Thực hiện:</strong> Phạm Hồng Duy (1150070008) — GVHD: TS. Báo Văn Tuy — Khoa CNTT, ĐH Tài nguyên &amp; Môi trường TP.HCM.
-                </li>
-              </ul>
-            </div>
           </>
         )}
 
@@ -744,123 +870,11 @@ export default function AnalyticsPanel({
         {activeTab === "ecology" && (
           <EcologyPanel
             selectedUnitGid={selectedUnitGid}
+            activeYear={activeYear}
             onSelectUnit={onSelectUnit}
           />
         )}
 
-        {/* ==================== TAB 5: DANH GIA MO HINH AI (RF vs SVM vs CART) ==================== */}
-        {activeTab === "models" && overview && (
-          <>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950">
-              <div className="font-bold text-emerald-800">
-                Mô hình triển khai chính thức: Random Forest (150 cây)
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-emerald-900">
-                Đạt độ chính xác tổng thể <strong>OA = 88,96%</strong>, hệ số{" "}
-                <strong>Kappa = 0,8518</strong> và <strong>Macro-F1 = 86,98%</strong> trên tập kiểm
-                định độc lập (471 điểm mẫu — tỷ lệ 70/30), vượt trội so với SVM (RBF) và CART.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 p-3">
-              <div className="mb-2 text-xs font-bold text-slate-800">
-                So sánh OA, Macro-F1 &amp; F1 từng lớp phủ giữa 3 thuật toán (%)
-              </div>
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={modelF1ChartData}
-                    margin={{ top: 5, right: 8, left: -16, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="metric" tick={{ fontSize: 10 }} />
-                    <YAxis domain={[50, 100]} tick={{ fontSize: 10 }} unit="%" />
-                    <Tooltip
-                      formatter={(val: unknown, name: unknown) => [
-                        `${Number(val ?? 0).toFixed(2)}%`,
-                        String(name ?? ""),
-                      ]}
-                      contentStyle={{ fontSize: 11, borderRadius: 8 }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="RF" name="Random Forest" fill="#0284c7" radius={[3, 3, 0, 0]} />
-                    <Bar dataKey="SVM" name="SVM (RBF)" fill="#f59e0b" radius={[3, 3, 0, 0]} />
-                    <Bar dataKey="CART" name="CART" fill="#94a3b8" radius={[3, 3, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-[11px]">
-                <thead className="bg-slate-100 text-slate-700">
-                  <tr>
-                    <th className="px-2.5 py-2">Thuật toán</th>
-                    <th className="px-2 py-2 text-right">OA (%)</th>
-                    <th className="px-2 py-2 text-right">Kappa</th>
-                    <th className="px-2 py-2 text-right">F1 (%)</th>
-                    <th className="px-2 py-2 text-right">Thời gian</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {overview.models.map((m) => (
-                    <tr
-                      key={m.model_code}
-                      className={m.is_selected ? "bg-emerald-50/60 font-semibold" : ""}
-                    >
-                      <td className="px-2.5 py-2">
-                        <div className="font-bold text-slate-900">
-                          {m.model_code}
-                          {m.is_selected && (
-                            <span className="ml-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] text-white">
-                              CHỌN
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-slate-500">{m.model_name}</div>
-                      </td>
-                      <td className="px-2 py-2 text-right font-mono font-bold text-sky-700">
-                        {m.oa_pct.toFixed(2)}
-                      </td>
-                      <td className="px-2 py-2 text-right font-mono">{m.kappa.toFixed(4)}</td>
-                      <td className="px-2 py-2 text-right font-mono">
-                        {m.macro_f1_pct.toFixed(2)}
-                      </td>
-                      <td className="px-2 py-2 text-right font-mono text-slate-500">
-                        {m.runtime_sec.toFixed(1)}s
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Thong tin nguon du lieu & co so khoa hoc */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-[11px] space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <Database className="h-3.5 w-3.5 text-sky-600" />
-                Nguồn dữ liệu &amp; Chuẩn hóa hệ thống
-              </div>
-              <ul className="space-y-1 text-slate-600 leading-relaxed">
-                <li>
-                  • <strong>Ảnh vệ tinh:</strong> Sentinel-2 SR Harmonized (2020–2025, độ phân giải 10 m, lọc mây + tổng hợp median trên GEE).
-                </li>
-                <li>
-                  • <strong>Đặc trưng đầu vào:</strong> Kênh phổ Sentinel-2 + NDVI, NDWI, NDBI, BSI + Copernicus DEM GLO-30 (chuẩn hóa về lưới 10 m, UTM Zone 48N — EPSG:32648).
-                </li>
-                <li>
-                  • <strong>Ranh giới hành chính:</strong> GADM v4.1 — tỉnh Đồng Nai (11 huyện/TP theo ranh giới trước sáp nhập 2025).
-                </li>
-                <li>
-                  • <strong>Lớp nền tham khảo:</strong> Đường giao thông &amp; Sông, suối, hồ từ OpenStreetMap (ODbL 1.0, hiện trạng tham khảo); Địa hình Hillshade từ Esri / OpenTopoMap.
-                </li>
-                <li>
-                  • <strong>Thực hiện:</strong> Phạm Hồng Duy (1150070008) — GVHD: TS. Báo Văn Tuy — Khoa CNTT, ĐH Tài nguyên &amp; Môi trường TP.HCM.
-                </li>
-              </ul>
-            </div>
-          </>
-        )}
       </div>
     </aside>
   );

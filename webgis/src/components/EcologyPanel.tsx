@@ -28,11 +28,13 @@ import type { EcologyResponse, EsvSchemeCode } from "@/types/webgis";
 
 interface EcologyPanelProps {
   selectedUnitGid: string;
+  activeYear: number;
   onSelectUnit: (unitGid: string) => void;
 }
 
 export default function EcologyPanel({
   selectedUnitGid,
+  activeYear,
   onSelectUnit,
 }: EcologyPanelProps) {
   const [scheme, setScheme] = useState<EsvSchemeCode>("costanza_1997");
@@ -72,6 +74,14 @@ export default function EcologyPanel({
   if (!data) return null;
   const s = data.summary;
   const waterDelta = s.water_2025_ha - s.water_2020_ha;
+  const ndviActive =
+    data.ndviSeries.find((pt) => pt.year === activeYear)?.ndvi ?? s.ndvi_2025;
+  const esvActive =
+    data.esvSeries.find((pt) => pt.year === activeYear)?.total_mil_usd ?? s.esv_2025_mil_usd;
+  const ehiActive =
+    activeYear === 2025
+      ? s.avg_ehi_score
+      : Math.max(0, Math.min(100, s.avg_ehi_score + (ndviActive - s.ndvi_2025) * 90));
 
   return (
     <div className="space-y-4">
@@ -114,13 +124,13 @@ export default function EcologyPanel({
       <div className="grid grid-cols-2 gap-2.5">
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-2.5">
           <div className="text-[10px] font-semibold uppercase text-emerald-700">
-            Chỉ báo Sức khỏe (EHI)
+            Sức khỏe EHI ({activeYear})
           </div>
           <div className="mt-0.5 text-base font-bold text-slate-900">
-            {s.avg_ehi_score.toFixed(1)} <span className="text-xs font-normal text-slate-500">/ 100</span>
+            {ehiActive.toFixed(1)} <span className="text-xs font-normal text-slate-500">/ 100</span>
           </div>
           <div className="mt-0.5 text-[10px] text-slate-600">
-            NDVI 2025: <strong>{s.ndvi_2025.toFixed(3)}</strong> (
+            NDVI {activeYear}: <strong>{ndviActive.toFixed(3)}</strong> (20→25:{" "}
             {s.ndvi_delta_20_25 >= 0 ? "+" : ""}
             {s.ndvi_delta_20_25.toFixed(3)})
           </div>
@@ -140,10 +150,10 @@ export default function EcologyPanel({
 
         <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-2.5">
           <div className="text-[10px] font-semibold uppercase text-sky-800">
-            Tổng giá trị ESV (2025)
+            Tổng giá trị ESV ({activeYear})
           </div>
           <div className="mt-0.5 text-base font-bold text-slate-900">
-            ${s.esv_2025_mil_usd.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}M
+            ${esvActive.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}M
             <span className="text-[10px] font-normal text-slate-500"> /năm</span>
           </div>
           <div

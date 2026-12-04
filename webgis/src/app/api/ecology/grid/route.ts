@@ -12,14 +12,18 @@ export async function GET(req: NextRequest) {
       mode === "hotspots"
         ? `SELECT
             gid, cell_code, unit_gid, unit_name,
-            ndvi_2020::float, ndvi_2025::float, ndvi_delta_20_25::float,
+            ndvi_2020::float, ndvi_2021::float, ndvi_2022::float,
+            ndvi_2023::float, ndvi_2024::float, ndvi_2025::float,
+            ndvi_delta_20_25::float,
             ndwi_2025::float, ehi_score::float, eco_status, is_eco_hotspot,
             ST_AsGeoJSON(geom, 4)::json AS geometry
            FROM ecology_grid_1km
            WHERE is_eco_hotspot = TRUE`
         : `SELECT
             gid, cell_code, unit_gid, unit_name,
-            ndvi_2020::float, ndvi_2025::float, ndvi_delta_20_25::float,
+            ndvi_2020::float, ndvi_2021::float, ndvi_2022::float,
+            ndvi_2023::float, ndvi_2024::float, ndvi_2025::float,
+            ndvi_delta_20_25::float,
             ndwi_2025::float, ehi_score::float, eco_status, is_eco_hotspot,
             ST_AsGeoJSON(geom, 4)::json AS geometry
            FROM ecology_grid_1km`;

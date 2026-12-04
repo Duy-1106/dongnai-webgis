@@ -85,6 +85,15 @@ export interface TransitionRow {
   pct_of_from: number;
 }
 
+export interface MarkovForecastRow {
+  class_id: number;
+  class_name: string;
+  area_2025_ha: number;
+  area_2030_ha: number;
+  pct_2030: number;
+  delta_25_30_ha: number;
+}
+
 export interface StatsResponse {
   unit_gid: string;
   unit_name: string;
@@ -92,6 +101,7 @@ export interface StatsResponse {
   year_to: number;
   areaByYear: AreaStatRow[];
   transitions: TransitionRow[];
+  forecast2030: MarkovForecastRow[];
 }
 
 export interface DistrictFeatureProperties extends DistrictRanking {
@@ -164,6 +174,23 @@ export type BasemapType = "light" | "osm" | "satellite" | "terrain";
 export type CompareStyle = "off" | "swipe" | "split";
 export type MeasureMode = "off" | "distance" | "area";
 export type ViewMode = "2d" | "3d";
+export type Metric3DMode = "landcover" | "volume" | "height" | "growth";
+
+export interface CameraPreset3D {
+  id: string;
+  label: string;
+  center: [number, number];
+  zoom: number;
+  pitch: number;
+  bearing: number;
+}
+
+export const CAMERA_PRESETS_3D: CameraPreset3D[] = [
+  { id: "prov", label: "Toàn tỉnh", center: [107.16, 11.03], zoom: 9.2, pitch: 52, bearing: -14 },
+  { id: "bh", label: "TP. Biên Hòa", center: [106.855, 10.955], zoom: 12.1, pitch: 60, bearing: -25 },
+  { id: "lt", label: "Long Thành", center: [107.045, 10.79], zoom: 11.6, pitch: 58, bearing: -18 },
+  { id: "nt", label: "Nhơn Trạch", center: [106.89, 10.72], zoom: 11.8, pitch: 58, bearing: 15 },
+];
 export type EcoOverlayMode = "off" | "hotspots" | "ehi";
 export type EsvSchemeCode = "costanza_1997" | "costanza_2014";
 
@@ -246,6 +273,10 @@ export interface EcoGridFeatureProperties {
   unit_gid: string;
   unit_name: string;
   ndvi_2020: number;
+  ndvi_2021: number;
+  ndvi_2022: number;
+  ndvi_2023: number;
+  ndvi_2024: number;
   ndvi_2025: number;
   ndvi_delta_20_25: number;
   ndwi_2025: number;

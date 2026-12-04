@@ -17,7 +17,24 @@ import {
   Search,
   Undo2,
   Trash2,
+  ChevronDown,
+  ChevronUp,
+  ScanSearch,
+  Activity,
 } from "lucide-react";
+import {
+  AoiAnalysisPanel,
+  ProfileChartDrawer,
+  ProfileControlBox,
+  type AoiPreset,
+  type AoiSubMode,
+  type ProfilePreset,
+} from "@/components/SpatialToolsPanel";
+import type { AoiAnalysisResponse } from "@/app/api/spatial/aoi/route";
+import type {
+  ProfileSamplePoint,
+  SpatialProfileResponse,
+} from "@/app/api/spatial/profile/route";
 import type {
   BasemapType,
   DistrictFeatureCollection,
@@ -77,8 +94,13 @@ const KEY_LANDMARKS = [
   { name: "Vườn Quốc gia Cát Tiên (Đồng Nai)", lat: 11.425, lng: 107.428, zoom: 12 },
   { name: "Trung tâm TP. Biên Hòa", lat: 10.9574, lng: 106.8426, zoom: 13 },
   { name: "KCN Amata (Biên Hòa)", lat: 10.9465, lng: 106.8855, zoom: 14 },
+  { name: "KCN Biên Hòa 2", lat: 10.9165, lng: 106.868, zoom: 14 },
   { name: "KCN Nhơn Trạch", lat: 10.742, lng: 106.925, zoom: 13 },
+  { name: "KCN Giang Điền (Trảng Bom)", lat: 10.909, lng: 107.002, zoom: 14 },
+  { name: "KCN Long Đức (Long Thành)", lat: 10.824, lng: 106.993, zoom: 14 },
   { name: "Trung tâm TP. Long Khánh", lat: 10.9355, lng: 107.243, zoom: 13 },
+  { name: "KDL Bửu Long (Biên Hòa)", lat: 10.9718, lng: 106.7985, zoom: 14 },
+  { name: "Núi Chứa Chan (Xuân Lộc)", lat: 10.9455, lng: 107.3755, zoom: 13 },
 ];
 
 // Cong thuc trac dia cau WGS84 tinh khoang cach (met) & dien tich da giac (m2)
@@ -121,6 +143,29 @@ function formatArea(sqm: number): string {
   if (ha >= 0.5) return `${ha.toFixed(2)} ha`;
   return `${Math.round(sqm).toLocaleString("vi-VN")} m²`;
 }
+
+// Tao da giac vong tron trac dia WGS84 tu tam (lat, lng) va ban kinh (km)
+function makeGeodesicCirclePolygon(
+  lat: number,
+  lng: number,
+  radiusKm: number,
+  steps = 48
+): GeoJSON.Polygon {
+  const coords: GeoJSON.Position[] = [];
+  const latRad = (lat * Math.PI) / 180;
+  const dLat = radiusKm / 111.32;
+  const dLng = radiusKm / (111.32 * Math.max(0.1, Math.cos(latRad)));
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * 2 * Math.PI;
+    coords.push([
+      Number((lng + dLng * Math.cos(theta)).toFixed(6)),
+      Number((lat + dLat * Math.sin(theta)).toFixed(6)),
+    ]);
+  }
+  return { type: "Polygon", coordinates: [coords] };
+}
+
+type SpatialToolMode = "off" | "aoi" | "profile";
 
 interface SearchResultItem {
   id: string;
@@ -196,6 +241,9 @@ export default function DongNaiMap({
   const markerRef = useRef<L.Marker | null>(null);
   const searchMarkerRef = useRef<L.Marker | null>(null);
   const measureGroupRef = useRef<L.LayerGroup | null>(null);
+  const spatialGroupRef = useRef<L.LayerGroup | null>(null);
+  const profileHoverMarkerRef = useRef<L.CircleMarker | null>(null);
+  const canvasRendererRef = useRef<L.Canvas | null>(null);
 
   const yearRef = useRef(year);
   const opacityRef = useRef(opacity);
@@ -211,6 +259,66 @@ export default function DongNaiMap({
   const [measureMode, setMeasureMode] = useState<MeasureMode>("off");
   const measureModeRef = useRef<MeasureMode>("off");
   const [measurePoints, setMeasurePoints] = useState<L.LatLng[]>([]);
+
+  // Cong cu phan tich khong gian PostGIS: Khoanh vung AOI & Mat cat doc tuyen
+  const [spatialTool, setSpatialTool] = useState<SpatialToolMode>("off");
+  const spatialToolRef = useRef<SpatialToolMode>("off");
+
+  const [aoiSubMode, setAoiSubMode] = useState<AoiSubMode>("radius");
+  const aoiSubModeRef = useRef<AoiSubMode>("radius");
+  const [aoiRadiusKm, setAoiRadiusKm] = useState<number>(5);
+  const aoiRadiusKmRef = useRef<number>(5);
+  const [aoiVertices, setAoiVertices] = useState<L.LatLng[]>([]);
+  const [aoiGeoJson, setAoiGeoJson] = useState<GeoJSON.GeoJsonObject | null>(null);
+  const [aoiTitle, setAoiTitle] = useState<string>("Vùng AOI phân tích");
+  const [aoiLoading, setAoiLoading] = useState<boolean>(false);
+  const [aoiError, setAoiError] = useState<string | null>(null);
+  const [aoiResult, setAoiResult] = useState<AoiAnalysisResponse | null>(null);
+
+  const [profilePoints, setProfilePoints] = useState<L.LatLng[]>([]);
+  const [profileTitle, setProfileTitle] = useState<string>("Mặt cắt dọc tuyến");
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileResult, setProfileResult] = useState<SpatialProfileResponse | null>(null);
+
+  const runAoiGeoJson = async (
+    geojson: GeoJSON.GeoJsonObject,
+    title: string,
+    fitToBounds = true
+  ) => {
+    setAoiGeoJson(geojson);
+    setAoiTitle(title);
+    setAoiError(null);
+    setAoiLoading(true);
+    try {
+      if (fitToBounds && mapRef.current) {
+        const tmp = L.geoJSON(geojson);
+        const b = tmp.getBounds();
+        if (b.isValid()) {
+          mapRef.current.fitBounds(b, { padding: [50, 50], maxZoom: 13, animate: true });
+        }
+      }
+      const res = await fetch("/api/spatial/aoi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ geojson }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAoiError(data?.error || "Không phân tích được vùng AOI.");
+        setAoiResult(null);
+      } else {
+        setAoiResult(data as AoiAnalysisResponse);
+      }
+    } catch {
+      setAoiError("Lỗi kết nối API phân tích không gian PostGIS.");
+      setAoiResult(null);
+    } finally {
+      setAoiLoading(false);
+    }
+  };
+
+  const runAoiGeoJsonRef = useRef(runAoiGeoJson);
 
   useEffect(() => {
     yearRef.current = year;
@@ -228,12 +336,30 @@ export default function DongNaiMap({
     measureModeRef.current = measureMode;
   }, [measureMode]);
 
-  // Toan man hinh
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    spatialToolRef.current = spatialTool;
+  }, [spatialTool]);
 
-  // Tim kiem dia diem / don vi hanh chinh
+  useEffect(() => {
+    aoiSubModeRef.current = aoiSubMode;
+  }, [aoiSubMode]);
+
+  useEffect(() => {
+    aoiRadiusKmRef.current = aoiRadiusKm;
+  }, [aoiRadiusKm]);
+
+  useEffect(() => {
+    runAoiGeoJsonRef.current = runAoiGeoJson;
+  });
+
+  // Toan man hinh & thu gon chu giai
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [legendExpanded, setLegendExpanded] = useState(true);
+
+  // Tim kiem duong pho, xa/phuong & dia danh Dong Nai (thu gon thanh icon khi khong dung)
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [dbResults, setDbResults] = useState<SearchResultItem[]>([]);
   const [remoteResults, setRemoteResults] = useState<SearchResultItem[]>([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
 
@@ -299,12 +425,34 @@ export default function DongNaiMap({
     map.fitBounds(DONGNAI_BOUNDS, { padding: [20, 20] });
 
     measureGroupRef.current = L.layerGroup().addTo(map);
+    spatialGroupRef.current = L.layerGroup().addTo(map);
+    canvasRendererRef.current = L.canvas({ padding: 0.5 });
 
     map.on("mousemove", (e: L.LeafletMouseEvent) => {
       setCursorCoords({ lat: e.latlng.lat, lng: e.latlng.lng });
     });
 
     map.on("click", (e: L.LeafletMouseEvent) => {
+      if (spatialToolRef.current === "aoi") {
+        if (aoiSubModeRef.current === "radius") {
+          const rKm = aoiRadiusKmRef.current;
+          const circlePoly = makeGeodesicCirclePolygon(e.latlng.lat, e.latlng.lng, rKm);
+          void runAoiGeoJsonRef.current(
+            circlePoly,
+            `Bán kính ${rKm} km (${e.latlng.lat.toFixed(3)}°N, ${e.latlng.lng.toFixed(3)}°E)`,
+            false
+          );
+        } else if (aoiSubModeRef.current === "polygon") {
+          setAoiGeoJson(null);
+          setAoiResult(null);
+          setAoiVertices((prev) => [...prev, e.latlng]);
+        }
+        return;
+      }
+      if (spatialToolRef.current === "profile") {
+        setProfilePoints((prev) => [...prev, e.latlng]);
+        return;
+      }
       if (measureModeRef.current !== "off") {
         setMeasurePoints((prev) => [...prev, e.latlng]);
         return;
@@ -341,12 +489,80 @@ export default function DongNaiMap({
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
-  // Cap nhat con tro chuot khi dang bat che do do dac
+  // Cap nhat con tro chuot khi dang bat che do do dac hoac phan tich khong gian
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    el.style.cursor = measureMode !== "off" ? "crosshair" : "";
-  }, [measureMode]);
+    el.style.cursor = measureMode !== "off" || spatialTool !== "off" ? "crosshair" : "";
+  }, [measureMode, spatialTool]);
+
+  // Ve vung AOI hoac tuyen Mat cat len ban do
+  useEffect(() => {
+    const grp = spatialGroupRef.current;
+    if (!grp) return;
+    grp.clearLayers();
+
+    if (spatialTool === "aoi") {
+      if (aoiGeoJson) {
+        L.geoJSON(aoiGeoJson, {
+          style: {
+            color: "#4338ca",
+            weight: 2.8,
+            dashArray: "6 4",
+            fillColor: "#6366f1",
+            fillOpacity: 0.2,
+          },
+        }).addTo(grp);
+      } else if (aoiVertices.length > 0) {
+        const latlngs = aoiVertices.map((p) => [p.lat, p.lng] as L.LatLngTuple);
+        if (aoiVertices.length >= 3) {
+          L.polygon(latlngs, {
+            color: "#4338ca",
+            weight: 2.5,
+            dashArray: "5 4",
+            fillColor: "#6366f1",
+            fillOpacity: 0.2,
+          }).addTo(grp);
+        } else if (aoiVertices.length === 2) {
+          L.polyline(latlngs, { color: "#4338ca", weight: 2.5, dashArray: "5 4" }).addTo(grp);
+        }
+        aoiVertices.forEach((pt, idx) => {
+          L.circleMarker(pt, {
+            radius: 5,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: "#4338ca",
+            fillOpacity: 1,
+          })
+            .bindTooltip(`Đỉnh ${idx + 1}`, { direction: "top", offset: [0, -6] })
+            .addTo(grp);
+        });
+      }
+    } else if (spatialTool === "profile" && profilePoints.length > 0) {
+      const latlngs = profilePoints.map((p) => [p.lat, p.lng] as L.LatLngTuple);
+      if (profilePoints.length >= 2) {
+        L.polyline(latlngs, {
+          color: "#059669",
+          weight: 3.5,
+          dashArray: "8 5",
+        }).addTo(grp);
+      }
+      profilePoints.forEach((pt, idx) => {
+        L.circleMarker(pt, {
+          radius: 5.5,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: idx === 0 ? "#0284c7" : "#059669",
+          fillOpacity: 1,
+        })
+          .bindTooltip(idx === 0 ? "Điểm đầu" : `Điểm ${idx + 1}`, {
+            direction: "top",
+            offset: [0, -6],
+          })
+          .addTo(grp);
+      });
+    }
+  }, [spatialTool, aoiGeoJson, aoiVertices, profilePoints]);
 
   // Ve hinh do khoang cach / dien tich len ban do
   const measureSummary = useMemo(() => {
@@ -631,6 +847,7 @@ export default function DongNaiMap({
         const pct = p?.changed_pct ?? 25;
         const fillColor = pct >= 60 ? "#b71c1c" : pct >= 40 ? "#f57c00" : "#fbc02d";
         return {
+          renderer: canvasRendererRef.current ?? undefined,
           color: "#7f1d1d",
           weight: 0.35,
           fillColor,
@@ -653,7 +870,7 @@ export default function DongNaiMap({
     hotspotsLayerRef.current = hLayer;
   }, [showHotspots, hotspotsGeoJson, hotspotMinPct, selectedUnitGid, provinceUnitGid]);
 
-  // Lop Giam sat Sinh thai (Diem nong suy giam NDVI / Chi bao EHI)
+  // Lop Giam sat Sinh thai (Canvas 60FPS — doi nam cap nhat tuc thi khong can keo ban do)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -676,6 +893,26 @@ export default function DongNaiMap({
       return true;
     });
 
+    const getYearMetrics = (p: EcoGridFeatureProperties, y: number) => {
+      const ndviByY: Record<number, number | undefined> = {
+        2020: p.ndvi_2020,
+        2021: p.ndvi_2021,
+        2022: p.ndvi_2022,
+        2023: p.ndvi_2023,
+        2024: p.ndvi_2024,
+        2025: p.ndvi_2025,
+      };
+      const ndviCur = ndviByY[y] ?? p.ndvi_2025;
+      const ehiCur =
+        y === 2025
+          ? p.ehi_score
+          : Math.max(0, Math.min(100, p.ehi_score + (ndviCur - p.ndvi_2025) * 90));
+      const statusCur =
+        ehiCur >= 75 ? "Tốt" : ehiCur >= 60 ? "Khá" : ehiCur >= 45 ? "Trung bình" : "Yếu";
+      return { ndviCur, ehiCur, statusCur };
+    };
+
+    const yNow = yearRef.current;
     const eLayer = L.geoJSON(
       { type: "FeatureCollection", features: filteredFeatures } as GeoJSON.FeatureCollection,
       {
@@ -684,39 +921,98 @@ export default function DongNaiMap({
           if (ecoOverlay === "hotspots") {
             const severe = (p?.ndvi_delta_20_25 ?? 0) <= -0.12;
             return {
+              renderer: canvasRendererRef.current ?? undefined,
               color: severe ? "#701a75" : "#9d174d",
               weight: 0.6,
               fillColor: severe ? "#a21caf" : "#ec4899",
               fillOpacity: severe ? 0.78 : 0.6,
             };
           }
-          const ehi = p?.ehi_score ?? 50;
+          const ehi = p ? getYearMetrics(p, yNow).ehiCur : 50;
           const fillColor =
             ehi >= 75 ? "#15803d" : ehi >= 60 ? "#65a30d" : ehi >= 45 ? "#f59e0b" : "#dc2626";
           return {
+            renderer: canvasRendererRef.current ?? undefined,
             color: fillColor,
-            weight: 0.15,
+            weight: 0.2,
             fillColor,
-            fillOpacity: 0.58,
+            fillOpacity: 0.62,
           };
         },
         onEachFeature: (feature, layer) => {
           const p = feature.properties as EcoGridFeatureProperties;
+          const { ndviCur, ehiCur, statusCur } = getYearMetrics(p, yNow);
           const sign = p.ndvi_delta_20_25 >= 0 ? "+" : "";
           layer.bindTooltip(
             `<div style="font-size:11px;line-height:1.35">
               <strong>Ô sinh thái ${p.cell_code} (${p.unit_name})</strong><br/>
-              Chỉ báo EHI: <strong>${p.ehi_score.toFixed(1)} / 100</strong> (${p.eco_status})<br/>
-              NDVI: ${p.ndvi_2020.toFixed(3)} → ${p.ndvi_2025.toFixed(3)} (<strong>${sign}${p.ndvi_delta_20_25.toFixed(3)}</strong>)
+              Chỉ báo EHI (${yNow}): <strong>${ehiCur.toFixed(1)} / 100</strong> (${statusCur})<br/>
+              NDVI (${yNow}): <strong>${ndviCur.toFixed(3)}</strong> • 20→25: <strong>${sign}${p.ndvi_delta_20_25.toFixed(3)}</strong>
             </div>`,
             { sticky: true, direction: "top" }
           );
         },
       }
     ).addTo(map);
+    eLayer.bringToFront();
 
     ecoLayerRef.current = eLayer;
   }, [ecoOverlay, ecoGridGeoJson, selectedUnitGid, provinceUnitGid]);
+
+  // Cap nhat mau sac & tooltip lop Suc khoe EHI tuc thi (<5ms) khi doi nam
+  useEffect(() => {
+    const eLayer = ecoLayerRef.current;
+    if (!eLayer || ecoOverlay === "off") return;
+
+    const getYearMetrics = (p: EcoGridFeatureProperties, y: number) => {
+      const ndviByY: Record<number, number | undefined> = {
+        2020: p.ndvi_2020,
+        2021: p.ndvi_2021,
+        2022: p.ndvi_2022,
+        2023: p.ndvi_2023,
+        2024: p.ndvi_2024,
+        2025: p.ndvi_2025,
+      };
+      const ndviCur = ndviByY[y] ?? p.ndvi_2025;
+      const ehiCur =
+        y === 2025
+          ? p.ehi_score
+          : Math.max(0, Math.min(100, p.ehi_score + (ndviCur - p.ndvi_2025) * 90));
+      const statusCur =
+        ehiCur >= 75 ? "Tốt" : ehiCur >= 60 ? "Khá" : ehiCur >= 45 ? "Trung bình" : "Yếu";
+      return { ndviCur, ehiCur, statusCur };
+    };
+
+    if (ecoOverlay === "ehi") {
+      eLayer.setStyle((feature) => {
+        const p = feature?.properties as EcoGridFeatureProperties | undefined;
+        const ehi = p ? getYearMetrics(p, year).ehiCur : 50;
+        const fillColor =
+          ehi >= 75 ? "#15803d" : ehi >= 60 ? "#65a30d" : ehi >= 45 ? "#f59e0b" : "#dc2626";
+        return {
+          color: fillColor,
+          weight: 0.2,
+          fillColor,
+          fillOpacity: 0.62,
+        };
+      });
+      eLayer.eachLayer((subLayer) => {
+        const feat = (subLayer as L.GeoJSON & { feature?: GeoJSON.Feature }).feature;
+        const p = feat?.properties as EcoGridFeatureProperties | undefined;
+        if (!p) return;
+        const { ndviCur, ehiCur, statusCur } = getYearMetrics(p, year);
+        const sign = p.ndvi_delta_20_25 >= 0 ? "+" : "";
+        subLayer.setTooltipContent(
+          `<div style="font-size:11px;line-height:1.35">
+            <strong>Ô sinh thái ${p.cell_code} (${p.unit_name})</strong><br/>
+            Chỉ báo EHI (${year}): <strong>${ehiCur.toFixed(1)} / 100</strong> (${statusCur})<br/>
+            NDVI (${year}): <strong>${ndviCur.toFixed(3)}</strong> • 20→25: <strong>${sign}${p.ndvi_delta_20_25.toFixed(3)}</strong>
+          </div>`
+        );
+      });
+    }
+    eLayer.bringToFront();
+  }, [year, ecoOverlay]);
 
   // Thu phong khi chon don vi hanh chinh
   useEffect(() => {
@@ -769,45 +1065,62 @@ export default function DongNaiMap({
     );
   }, [searchQuery, districtsGeoJson]);
 
-  const handleRemoteSearch = async () => {
+  // Tu dong tim kiem duong pho/song ho PostGIS + dia danh/phuong xa OSM Dong Nai (debounce 350ms)
+  useEffect(() => {
     const q = searchQuery.trim();
-    if (!q) return;
-    setSearchingRemote(true);
-    setSearchOpen(true);
-    try {
-      const url =
-        `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=vn` +
-        `&viewbox=106.70,11.60,107.60,10.50&bounded=1&q=${encodeURIComponent(q + ", Đồng Nai")}`;
-      const res = await fetch(url, { headers: { "Accept-Language": "vi" } });
-      if (res.ok) {
-        const rows = (await res.json()) as {
-          place_id: number;
-          display_name: string;
-          lat: string;
-          lon: string;
-        }[];
+    if (!searchExpanded || q.length < 2) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearchingRemote(true);
+      try {
+        const [pgRes, nomRes] = await Promise.all([
+          fetch(`/api/search?q=${encodeURIComponent(q)}`).then((r) =>
+            r.ok ? r.json() : { results: [] }
+          ),
+          fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=8&countrycodes=vn` +
+              `&viewbox=106.70,11.60,107.60,10.50&bounded=1&q=${encodeURIComponent(q + ", Đồng Nai")}`,
+            { headers: { "Accept-Language": "vi" } }
+          ).then((r) => (r.ok ? r.json() : [])),
+        ]);
+
+        if (cancelled) return;
+        const pgItems: SearchResultItem[] = Array.isArray(pgRes?.results)
+          ? pgRes.results
+          : [];
+        setDbResults(pgItems);
+
+        const nomRows = Array.isArray(nomRes)
+          ? (nomRes as { place_id: number; display_name: string; lat: string; lon: string }[])
+          : [];
         setRemoteResults(
-          rows.map((r) => ({
+          nomRows.map((r) => ({
             id: `osm-${r.place_id}`,
             label: r.display_name.split(",")[0],
             sublabel: r.display_name,
             lat: Number(r.lat),
             lng: Number(r.lon),
-            zoom: 14,
+            zoom: 15,
           }))
         );
+      } catch (e) {
+        console.error("Search error:", e);
+      } finally {
+        if (!cancelled) setSearchingRemote(false);
       }
-    } catch (e) {
-      console.error("Nominatim search error:", e);
-    } finally {
-      setSearchingRemote(false);
-    }
-  };
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, searchExpanded]);
 
   const handleSelectSearchItem = (item: SearchResultItem) => {
     const map = mapRef.current;
-    setSearchOpen(false);
-    setSearchQuery(item.label);
+    setSearchExpanded(false);
     if (item.unitGid) {
       onSelectUnit(item.unitGid);
       return;
@@ -824,13 +1137,121 @@ export default function DongNaiMap({
         .bindPopup(`<strong>${item.label}</strong><br/><span style="font-size:11px;color:#475569">${item.sublabel}</span>`)
         .addTo(map)
         .openPopup();
-      map.flyTo([item.lat, item.lng], item.zoom ?? 13, { duration: 0.9 });
+      map.flyTo([item.lat, item.lng], item.zoom ?? 14, { duration: 0.9 });
     }
   };
 
   const toggleMeasure = (next: MeasureMode) => {
     setMeasurePoints([]);
+    setSpatialTool("off");
+    setProfileResult(null);
     setMeasureMode((cur) => (cur === next ? "off" : next));
+  };
+
+  const toggleSpatialTool = (next: SpatialToolMode) => {
+    setMeasureMode("off");
+    setMeasurePoints([]);
+    if (profileHoverMarkerRef.current && mapRef.current) {
+      mapRef.current.removeLayer(profileHoverMarkerRef.current);
+      profileHoverMarkerRef.current = null;
+    }
+    setSpatialTool((cur) => {
+      if (cur === next) {
+        setProfileResult(null);
+        return "off";
+      }
+      return next;
+    });
+  };
+
+  const handleRunAoiPolygon = () => {
+    if (aoiVertices.length < 3) return;
+    const ring: GeoJSON.Position[] = aoiVertices.map((p) => [
+      Number(p.lng.toFixed(6)),
+      Number(p.lat.toFixed(6)),
+    ]);
+    ring.push(ring[0]);
+    const poly: GeoJSON.Polygon = { type: "Polygon", coordinates: [ring] };
+    void runAoiGeoJson(poly, `Vùng tự vẽ (${aoiVertices.length} đỉnh)`, false);
+  };
+
+  const handleRunAoiPreset = (preset: AoiPreset) => {
+    setAoiSubMode("radius");
+    setAoiRadiusKm(preset.radiusKm);
+    setAoiVertices([]);
+    const circlePoly = makeGeodesicCirclePolygon(preset.lat, preset.lng, preset.radiusKm);
+    void runAoiGeoJson(circlePoly, preset.label, true);
+  };
+
+  const handleUploadAoiFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as GeoJSON.GeoJsonObject;
+      setAoiVertices([]);
+      void runAoiGeoJson(parsed, `File: ${file.name}`, true);
+    } catch {
+      setAoiError("File không đúng định dạng JSON/GeoJSON hợp lệ.");
+    }
+  };
+
+  const runProfileCoords = async (pts: L.LatLng[], title: string, fitLine = false) => {
+    if (pts.length < 2) return;
+    setProfileTitle(title);
+    setProfileError(null);
+    setProfileLoading(true);
+    try {
+      if (fitLine && mapRef.current) {
+        const b = L.latLngBounds(pts);
+        if (b.isValid()) mapRef.current.fitBounds(b, { padding: [60, 60], animate: true });
+      }
+      const coordinates = pts.map((p) => [Number(p.lng.toFixed(6)), Number(p.lat.toFixed(6))]);
+      const res = await fetch("/api/spatial/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coordinates, samples: 48 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setProfileError(data?.error || "Không trích xuất được mặt cắt.");
+        setProfileResult(null);
+      } else {
+        setProfileResult(data as SpatialProfileResponse);
+      }
+    } catch {
+      setProfileError("Lỗi kết nối API mặt cắt địa hình PostGIS.");
+      setProfileResult(null);
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const handleRunProfilePreset = (preset: ProfilePreset) => {
+    const pts = preset.points.map(([lat, lng]) => L.latLng(lat, lng));
+    setProfilePoints(pts);
+    void runProfileCoords(pts, preset.label, true);
+  };
+
+  const handleHoverProfilePoint = (pt: ProfileSamplePoint | null) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!pt) {
+      if (profileHoverMarkerRef.current) {
+        map.removeLayer(profileHoverMarkerRef.current);
+        profileHoverMarkerRef.current = null;
+      }
+      return;
+    }
+    if (!profileHoverMarkerRef.current) {
+      profileHoverMarkerRef.current = L.circleMarker([pt.lat, pt.lng], {
+        radius: 8,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#0284c7",
+        fillOpacity: 1,
+      }).addTo(map);
+    } else {
+      profileHoverMarkerRef.current.setLatLng([pt.lat, pt.lng]);
+    }
   };
 
   const toggleFullscreen = async () => {
@@ -850,82 +1271,113 @@ export default function DongNaiMap({
     mapRef.current?.fitBounds(DONGNAI_BOUNDS, { padding: [20, 20], animate: true });
   };
 
-  const combinedResults = [...localSuggestions, ...remoteResults];
+  const combinedResults = useMemo(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) return localSuggestions;
+    const seen = new Set<string>();
+    const merged: SearchResultItem[] = [];
+    for (const item of [...localSuggestions, ...dbResults, ...remoteResults]) {
+      const k = `${item.label.toLowerCase()}-${item.lat?.toFixed(3) ?? item.unitGid ?? ""}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(item);
+      }
+    }
+    return merged.slice(0, 14);
+  }, [searchQuery, localSuggestions, dbResults, remoteResults]);
 
   return (
     <div ref={shellRef} className="relative h-full w-full overflow-hidden bg-slate-100">
       <div ref={containerRef} className="h-full w-full z-0" />
 
-      {/* Thanh tim kiem dia diem & don vi hanh chinh (Goc tren trai) */}
-      <div className="absolute top-3 left-3 z-[465] w-64 sm:w-72">
-        <div className="flex items-center rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 shadow-md backdrop-blur">
-          <Search className="mr-2 h-4 w-4 shrink-0 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onFocus={() => setSearchOpen(true)}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setRemoteResults([]);
-              setSearchOpen(true);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleRemoteSearch();
-              if (e.key === "Escape") setSearchOpen(false);
-            }}
-            placeholder="Tìm huyện, Sân bay Long Thành, Hồ Trị An..."
-            className="w-full bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setRemoteResults([]);
-                if (searchMarkerRef.current && mapRef.current) {
-                  mapRef.current.removeLayer(searchMarkerRef.current);
-                  searchMarkerRef.current = null;
-                }
-              }}
-              className="ml-1 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              title="Xóa tìm kiếm"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+      {/* Cong cu tim kiem thu gon duoc (khi khong dung thu thanh nut kinh lup gon) */}
+      <div className="absolute top-3 left-3 z-[465]">
+        {!searchExpanded ? (
+          <button
+            onClick={() => setSearchExpanded(true)}
+            title="Tìm đường phố, phường/xã, huyện/TP, KCN tại Đồng Nai"
+            className="flex h-9 items-center gap-1.5 rounded-full border border-slate-300 bg-white/95 px-3 text-xs font-semibold text-slate-700 shadow-md backdrop-blur transition hover:border-sky-500 hover:text-sky-700"
+          >
+            <Search className="h-4 w-4 text-sky-600" />
+            <span className="hidden sm:inline">Tìm đường, địa danh...</span>
+          </button>
+        ) : (
+          <div className="w-72 sm:w-80">
+            <div className="flex items-center rounded-xl border border-sky-400 bg-white/98 px-2.5 py-2 shadow-lg backdrop-blur">
+              <Search className="mr-2 h-4 w-4 shrink-0 text-sky-600" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  if (val.trim().length < 2) {
+                    setDbResults([]);
+                    setRemoteResults([]);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSearchExpanded(false);
+                }}
+                placeholder="Nhập tên đường, xã/phường, KCN, huyện..."
+                className="w-full bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400"
+              />
+              {searchingRemote && (
+                <Loader2 className="ml-1 h-3.5 w-3.5 shrink-0 animate-spin text-sky-600" />
+              )}
+              {searchQuery && (
+                <button
+                  onClick={() => {
+                    setSearchQuery("");
+                    setDbResults([]);
+                    setRemoteResults([]);
+                    if (searchMarkerRef.current && mapRef.current) {
+                      mapRef.current.removeLayer(searchMarkerRef.current);
+                      searchMarkerRef.current = null;
+                    }
+                  }}
+                  className="ml-1 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  title="Xóa từ khóa"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                onClick={() => setSearchExpanded(false)}
+                className="ml-1 rounded-md bg-slate-100 p-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                title="Thu gọn thanh tìm kiếm"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-        {searchOpen && (
-          <div className="mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white/98 py-1 shadow-xl">
-            {combinedResults.map((item) => (
+            <div className="mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white/98 py-1 shadow-xl">
+              {combinedResults.length === 0 ? (
+                <div className="px-3 py-3 text-center text-[11px] text-slate-400">
+                  {searchingRemote
+                    ? "Đang tìm đường phố & địa danh Đồng Nai..."
+                    : "Không tìm thấy địa danh phù hợp tại Đồng Nai."}
+                </div>
+              ) : (
+                combinedResults.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => handleSelectSearchItem(item)}
+                    className="flex w-full flex-col border-b border-slate-50 px-3 py-1.5 text-left last:border-0 hover:bg-sky-50"
+                  >
+                    <span className="text-xs font-semibold text-slate-800">{item.label}</span>
+                    <span className="truncate text-[10px] text-slate-500">{item.sublabel}</span>
+                  </button>
+                ))
+              )}
               <button
-                key={item.id}
-                onClick={() => handleSelectSearchItem(item)}
-                className="flex w-full flex-col px-3 py-1.5 text-left hover:bg-sky-50"
+                onClick={() => setSearchExpanded(false)}
+                className="w-full border-t border-slate-100 py-1.5 text-center text-[10.5px] font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800"
               >
-                <span className="text-xs font-semibold text-slate-800">{item.label}</span>
-                <span className="truncate text-[10px] text-slate-500">{item.sublabel}</span>
+                Thu gọn tìm kiếm
               </button>
-            ))}
-            {searchQuery.trim().length >= 2 && (
-              <button
-                onClick={handleRemoteSearch}
-                disabled={searchingRemote}
-                className="flex w-full items-center justify-center gap-1.5 border-t border-slate-100 px-3 py-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50"
-              >
-                {searchingRemote ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Search className="h-3.5 w-3.5" />
-                )}
-                Tìm thêm địa danh &quot;{searchQuery.trim()}&quot; trên OSM
-              </button>
-            )}
-            <button
-              onClick={() => setSearchOpen(false)}
-              className="w-full border-t border-slate-100 py-1 text-center text-[10px] text-slate-400 hover:text-slate-600"
-            >
-              Đóng danh sách
-            </button>
+            </div>
           </div>
         )}
       </div>
@@ -1000,7 +1452,106 @@ export default function DongNaiMap({
         >
           <Pentagon className="h-4 w-4" />
         </button>
+
+        <div className="my-0.5 h-px w-8 bg-slate-300/80" />
+
+        <button
+          onClick={() => toggleSpatialTool("aoi")}
+          title="Khoanh vùng AOI phân tích không gian PostGIS (Bán kính / Vẽ vùng / GeoJSON)"
+          className={`flex h-8 w-8 items-center justify-center rounded border-2 shadow transition ${
+            spatialTool === "aoi"
+              ? "border-indigo-600 bg-indigo-600 text-white"
+              : "border-slate-300/80 bg-white text-indigo-700 hover:bg-indigo-50"
+          }`}
+        >
+          <ScanSearch className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => toggleSpatialTool("profile")}
+          title="Mặt cắt dọc tuyến (Địa hình DEM + Công trình 3D + Phủ xanh NDVI)"
+          className={`flex h-8 w-8 items-center justify-center rounded border-2 shadow transition ${
+            spatialTool === "profile"
+              ? "border-emerald-600 bg-emerald-600 text-white"
+              : "border-slate-300/80 bg-white text-emerald-700 hover:bg-emerald-50"
+          }`}
+        >
+          <Activity className="h-4 w-4" />
+        </button>
       </div>
+
+      {/* Panel Phan tich khong gian vung AOI (PostGIS ST_Intersects) */}
+      {spatialTool === "aoi" && (
+        <AoiAnalysisPanel
+          subMode={aoiSubMode}
+          onChangeSubMode={(m) => {
+            setAoiSubMode(m);
+            setAoiVertices([]);
+            setAoiError(null);
+          }}
+          radiusKm={aoiRadiusKm}
+          onChangeRadiusKm={setAoiRadiusKm}
+          polygonVertexCount={aoiVertices.length}
+          loading={aoiLoading}
+          error={aoiError}
+          result={aoiResult}
+          aoiTitle={aoiTitle}
+          onUndoVertex={() => setAoiVertices((pts) => pts.slice(0, -1))}
+          onRunPolygon={handleRunAoiPolygon}
+          onRunPreset={handleRunAoiPreset}
+          onUploadGeoJson={(f) => void handleUploadAoiFile(f)}
+          onClear={() => {
+            setAoiVertices([]);
+            setAoiGeoJson(null);
+            setAoiResult(null);
+            setAoiError(null);
+          }}
+          onClose={() => {
+            setSpatialTool("off");
+            setAoiVertices([]);
+            setAoiGeoJson(null);
+            setAoiResult(null);
+            setAoiError(null);
+          }}
+        />
+      )}
+
+      {/* Hop dieu khien & Bieu do Mat cat doc tuyen */}
+      {spatialTool === "profile" && (
+        <>
+          <ProfileControlBox
+            pointCount={profilePoints.length}
+            loading={profileLoading}
+            error={profileError}
+            onUndo={() => setProfilePoints((pts) => pts.slice(0, -1))}
+            onRun={() => void runProfileCoords(profilePoints, "Mặt cắt tuyến tự vẽ", false)}
+            onRunPreset={handleRunProfilePreset}
+            onClear={() => {
+              setProfilePoints([]);
+              setProfileResult(null);
+              setProfileError(null);
+              handleHoverProfilePoint(null);
+            }}
+            onClose={() => {
+              setSpatialTool("off");
+              setProfilePoints([]);
+              setProfileResult(null);
+              setProfileError(null);
+              handleHoverProfilePoint(null);
+            }}
+          />
+          {profileResult && (
+            <ProfileChartDrawer
+              data={profileResult}
+              title={profileTitle}
+              onHoverPoint={handleHoverProfilePoint}
+              onClose={() => {
+                setProfileResult(null);
+                handleHoverProfilePoint(null);
+              }}
+            />
+          )}
+        </>
+      )}
 
       {/* Hop ket qua do dac khi bat cong cu do */}
       {measureMode !== "off" && (
@@ -1064,7 +1615,7 @@ export default function DongNaiMap({
       )}
 
       {/* Hop truy van diem toa do (Identify 10m) */}
-      {(identifyLoading || identifyData) && measureMode === "off" && (
+      {(identifyLoading || identifyData) && measureMode === "off" && spatialTool === "off" && (
         <div className="absolute top-14 left-3 z-[460] w-72 sm:w-76 rounded-xl border border-slate-200 bg-white/96 p-3.5 text-slate-800 shadow-xl backdrop-blur">
           <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-sky-700">
@@ -1194,105 +1745,127 @@ export default function DongNaiMap({
         <Crosshair className="h-3.5 w-3.5 text-sky-400" />
         {cursorCoords
           ? `${cursorCoords.lat.toFixed(5)}°N, ${cursorCoords.lng.toFixed(5)}°E | ${
-              measureMode === "off" ? "Bấm bản đồ truy vấn 10m" : "Đang ở chế độ đo đạc"
+              spatialTool === "aoi"
+                ? aoiSubMode === "radius"
+                  ? `AOI: bấm chọn tâm bán kính ${aoiRadiusKm} km`
+                  : "AOI: bấm vẽ các đỉnh vùng"
+                : spatialTool === "profile"
+                ? "Mặt cắt: bấm chọn các điểm tuyến"
+                : measureMode === "off"
+                ? "Bấm bản đồ truy vấn 10m"
+                : "Đang ở chế độ đo đạc"
             }`
           : "Di chuyển chuột trên bản đồ Đồng Nai"}
       </div>
 
-      {/* Bang chu giai goc duoi phai */}
-      <div className="absolute bottom-4 right-3 z-[450] w-56 rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-800 shadow-lg backdrop-blur">
-        <div className="mb-2 flex items-center gap-1.5 font-bold text-slate-900">
-          <Layers className="h-3.5 w-3.5 text-sky-600" />
-          {layerMode === "landcover"
-            ? `Chú giải lớp phủ (${year})`
-            : "Chú giải biến động (20–25)"}
-        </div>
+      {/* Bang chu giai goc duoi phai (thu gon duoc de khong che ban do) */}
+      <div className="absolute bottom-4 right-3 z-[450] w-52 rounded-xl border border-slate-200 bg-white/95 text-xs text-slate-800 shadow-lg backdrop-blur">
+        <button
+          onClick={() => setLegendExpanded((v) => !v)}
+          className="flex w-full items-center justify-between px-3 py-2 font-bold text-slate-900"
+        >
+          <span className="flex items-center gap-1.5 truncate">
+            <Layers className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+            {layerMode === "landcover"
+              ? `Chú giải (${year})`
+              : "Biến động (20–25)"}
+          </span>
+          {legendExpanded ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          )}
+        </button>
 
-        <div className="space-y-1">
-          {layerMode === "landcover"
-            ? classes.map((c) => (
-                <div key={c.class_id} className="flex items-center gap-2">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-sm border border-black/10"
-                    style={{ backgroundColor: c.color_hex }}
-                  />
-                  <span className="truncate text-[11px]">{c.class_name}</span>
+        {legendExpanded && (
+          <div className="border-t border-slate-100 px-3 pb-2.5 pt-2">
+            <div className="space-y-1">
+              {layerMode === "landcover"
+                ? classes.map((c) => (
+                    <div key={c.class_id} className="flex items-center gap-2">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-sm border border-black/10"
+                        style={{ backgroundColor: c.color_hex }}
+                      />
+                      <span className="truncate text-[11px]">{c.class_name}</span>
+                    </div>
+                  ))
+                : CHANGE_LEGEND.map((c) => (
+                    <div key={c.id} className="flex items-center gap-2">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-sm border border-black/10"
+                        style={{ backgroundColor: c.color }}
+                      />
+                      <span className="truncate text-[11px]">{c.name}</span>
+                    </div>
+                  ))}
+            </div>
+
+            {(showRoads || showWater) && (
+              <div className="mt-2 border-t border-slate-200 pt-2 space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  Nền tham khảo OSM
                 </div>
-              ))
-            : CHANGE_LEGEND.map((c) => (
-                <div key={c.id} className="flex items-center gap-2">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-sm border border-black/10"
-                    style={{ backgroundColor: c.color }}
-                  />
-                  <span className="truncate text-[11px]">{c.name}</span>
+                {showRoads && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="h-0.5 w-4 rounded bg-orange-500 border border-amber-900" />
+                    <span>Giao thông chính</span>
+                  </div>
+                )}
+                {showWater && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="h-2.5 w-4 rounded-sm border border-sky-700 bg-sky-400/40" />
+                    <span>Sông ngòi &amp; Hồ</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {ecoOverlay !== "off" && (
+              <div className="mt-2 border-t border-slate-200 pt-2">
+                <div className="mb-1 text-[11px] font-semibold text-emerald-800">
+                  {ecoOverlay === "hotspots"
+                    ? "Điểm nóng suy giảm (20–25)"
+                    : `Chỉ báo Sinh thái EHI (${year})`}
                 </div>
-              ))}
-        </div>
-
-        {(showRoads || showWater) && (
-          <div className="mt-2 border-t border-slate-200 pt-2 space-y-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              Nền tham khảo OSM (hiện tại)
-            </div>
-            {showRoads && (
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="h-0.5 w-4 rounded bg-orange-500 border border-amber-900" />
-                <span>Cao tốc / Quốc lộ / Tỉnh lộ</span>
+                {ecoOverlay === "hotspots" ? (
+                  <div className="flex items-center gap-2 text-[10px]">
+                    <span className="flex items-center gap-1">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-[#a21caf]" /> ≤-0,12
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-[#ec4899]" /> -0,12→-0,07
+                    </span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1 text-[10px]">
+                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#15803d]" /> Tốt (≥75)</span>
+                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#65a30d]" /> Khá (60–75)</span>
+                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#f59e0b]" /> TB (45–60)</span>
+                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#dc2626]" /> Yếu (&lt;45)</span>
+                  </div>
+                )}
               </div>
             )}
-            {showWater && (
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="h-2.5 w-4 rounded-sm border border-sky-700 bg-sky-400/40" />
-                <span>Sông ngòi &amp; Hồ chứa</span>
+
+            {showHotspots && (
+              <div className="mt-2 border-t border-slate-200 pt-2">
+                <div className="mb-1 text-[11px] font-semibold text-slate-700">
+                  Điểm nóng 1 km (&ge;{hotspotMinPct}%)
+                </div>
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-[#b71c1c]" /> &ge;60%
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-[#f57c00]" /> 40–60%
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-[#fbc02d]" /> 25–40%
+                  </span>
+                </div>
               </div>
             )}
-          </div>
-        )}
-
-        {ecoOverlay !== "off" && (
-          <div className="mt-2 border-t border-slate-200 pt-2">
-            <div className="mb-1 text-[11px] font-semibold text-emerald-800">
-              {ecoOverlay === "hotspots"
-                ? "Điểm nóng suy giảm sinh thái"
-                : "Chỉ báo Sức khỏe Sinh thái (EHI)"}
-            </div>
-            {ecoOverlay === "hotspots" ? (
-              <div className="flex items-center gap-3 text-[10px]">
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#a21caf]" /> ΔNDVI ≤ -0,12
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#ec4899]" /> -0,12 → -0,07
-                </span>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-1 text-[10px]">
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#15803d]" /> Tốt (≥75)</span>
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#65a30d]" /> Khá (60–75)</span>
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#f59e0b]" /> TB (45–60)</span>
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#dc2626]" /> Yếu (&lt;45)</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {showHotspots && (
-          <div className="mt-2 border-t border-slate-200 pt-2">
-            <div className="mb-1 text-[11px] font-semibold text-slate-700">
-              Điểm nóng 1 km (&ge;{hotspotMinPct}%)
-            </div>
-            <div className="flex items-center justify-between text-[10px]">
-              <span className="flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[#b71c1c]" /> &ge;60%
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[#f57c00]" /> 40–60%
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[#fbc02d]" /> 25–40%
-              </span>
-            </div>
           </div>
         )}
       </div>

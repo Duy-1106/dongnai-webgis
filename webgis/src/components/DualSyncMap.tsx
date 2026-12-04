@@ -184,6 +184,9 @@ export default function DualSyncMap({
         format: "image/png",
         transparent: true,
         version: "1.1.1",
+        tileSize: 512,
+        updateWhenIdle: true,
+        keepBuffer: 1,
         opacity: opacityRef.current,
         zIndex: 200,
       }).addTo(map);

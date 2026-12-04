@@ -254,6 +254,7 @@ export default function DongNaiMap({
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [identifyLoading, setIdentifyLoading] = useState(false);
   const [identifyData, setIdentifyData] = useState<IdentifyResponse | null>(null);
+  const [wmsLoading, setWmsLoading] = useState(false);
 
   // Do khoang cach & dien tich
   const [measureMode, setMeasureMode] = useState<MeasureMode>("off");
@@ -629,29 +630,35 @@ export default function DongNaiMap({
     basemapLayerRef.current = layer;
   }, [basemap]);
 
-  // Lop WMS chuyen de (lop phu / bien dong)
+  // Lop WMS chuyen de (tileSize 512 giam 75% so request & doi nam muot khong nhay trang)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-
-    if (primaryWmsRef.current) {
-      map.removeLayer(primaryWmsRef.current);
-      primaryWmsRef.current = null;
-    }
 
     const wmsLayerName =
       layerMode === "landcover"
         ? `dongnai:landcover_${year}`
         : "dongnai:change_2020_2025";
 
+    if (primaryWmsRef.current) {
+      primaryWmsRef.current.setParams({ layers: wmsLayerName });
+      return;
+    }
+
     const wms = L.tileLayer.wms(GEOSERVER_WMS, {
       layers: wmsLayerName,
       format: "image/png",
       transparent: true,
       version: "1.1.1",
+      tileSize: 512,
+      updateWhenIdle: true,
+      keepBuffer: 1,
       opacity: opacityRef.current,
       zIndex: 200,
     });
+    wms.on("loading", () => setWmsLoading(true));
+    wms.on("load", () => setWmsLoading(false));
+    wms.on("tileerror", () => setWmsLoading(false));
     wms.addTo(map);
     primaryWmsRef.current = wms;
   }, [year, layerMode]);
@@ -677,6 +684,9 @@ export default function DongNaiMap({
         format: "image/png",
         transparent: true,
         version: "1.1.1",
+        tileSize: 512,
+        updateWhenIdle: true,
+        keepBuffer: 1,
         opacity: opacityRef.current,
         zIndex: 220,
       });
@@ -1289,6 +1299,14 @@ export default function DongNaiMap({
   return (
     <div ref={shellRef} className="relative h-full w-full overflow-hidden bg-slate-100">
       <div ref={containerRef} className="h-full w-full z-0" />
+
+      {/* Bao hieu nhe khi WMS dang tai o anh nam moi */}
+      {wmsLoading && (
+        <div className="pointer-events-none absolute top-3 left-1/2 z-[462] -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-sky-200 bg-white/95 px-3 py-1 text-[11px] font-semibold text-sky-700 shadow-md backdrop-blur">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" />
+          Đang tải {layerMode === "landcover" ? `lớp phủ ${year}` : "bản đồ biến động"}...
+        </div>
+      )}
 
       {/* Cong cu tim kiem thu gon duoc (khi khong dung thu thanh nut kinh lup gon) */}
       <div className="absolute top-3 left-3 z-[465]">

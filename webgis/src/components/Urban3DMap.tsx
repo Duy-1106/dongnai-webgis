@@ -146,9 +146,9 @@ export default function Urban3DMap({
           "geoserver-lc": {
             type: "raster",
             tiles: [
-              `${gsUrl}/dongnai/wms?service=WMS&version=1.1.1&request=GetMap&layers=dongnai:landcover_${yearRef.current}&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}`,
+              `${gsUrl}/dongnai/wms?service=WMS&version=1.1.1&request=GetMap&layers=dongnai:landcover_${yearRef.current}&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=512&height=512&bbox={bbox-epsg-3857}`,
             ],
-            tileSize: 256,
+            tileSize: 512,
           },
         },
         layers: [
@@ -372,9 +372,9 @@ export default function Urban3DMap({
     map.addSource("geoserver-lc", {
       type: "raster",
       tiles: [
-        `${gsUrl}/dongnai/wms?service=WMS&version=1.1.1&request=GetMap&layers=dongnai:landcover_${year}&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}`,
+        `${gsUrl}/dongnai/wms?service=WMS&version=1.1.1&request=GetMap&layers=dongnai:landcover_${year}&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=512&height=512&bbox={bbox-epsg-3857}`,
       ],
-      tileSize: 256,
+      tileSize: 512,
     });
     map.addLayer(
       {

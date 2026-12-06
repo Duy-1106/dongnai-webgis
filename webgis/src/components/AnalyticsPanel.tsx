@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -23,12 +23,19 @@ import {
   Grid3X3,
   Leaf,
   Loader2,
+  Printer,
   TrendingDown,
   TrendingUp,
   X,
 } from "lucide-react";
 import SankeyTransitionChart from "@/components/SankeyTransitionChart";
 import EcologyPanel from "@/components/EcologyPanel";
+import {
+  buildReportHtml,
+  downloadReportPdf,
+  type ReportData,
+  type ReportEcoSummary,
+} from "@/lib/reportPdf";
 import type {
   OverviewResponse,
   StatsResponse,
@@ -80,6 +87,13 @@ export default function AnalyticsPanel({
 
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loadedKey, setLoadedKey] = useState<string>("");
+  const [reportModal, setReportModal] = useState<{
+    data: ReportData;
+    html: string;
+  } | null>(null);
+  const [preparingReport, setPreparingReport] = useState(false);
+  const [savingPdf, setSavingPdf] = useState(false);
+  const reportIframeRef = useRef<HTMLIFrameElement | null>(null);
   const currentQueryKey = selectedUnitGid
     ? `${selectedUnitGid}-${yearFrom}-${yearTo}`
     : "";
@@ -225,8 +239,9 @@ export default function AnalyticsPanel({
 
   // Xuat bao cao tong hop tu dong chuan in A4 / Luu PDF theo khu vuc dang chon
   const handlePrintPdfReport = async () => {
-    if (!stats || !kpi) return;
-    let ecoHtml = "";
+    if (!stats || !kpi || preparingReport) return;
+    setPreparingReport(true);
+    let ecoSummary: ReportEcoSummary | null = null;
     try {
       const res = await fetch(
         `/api/ecology?unit_gid=${encodeURIComponent(stats.unit_gid)}&scheme=costanza_1997`
@@ -235,111 +250,92 @@ export default function AnalyticsPanel({
         const eco = await res.json();
         const es = eco?.summary;
         if (es) {
-          ecoHtml = `
-            <h3>3. Đánh giá Sức khỏe &amp; Giá trị Dịch vụ Hệ sinh thái (ESV — Costanza 1997)</h3>
-            <table>
-              <thead><tr><th>Chỉ số sinh thái</th><th>Giá trị</th><th>Ghi chú</th></tr></thead>
-              <tbody>
-                <tr><td>Chỉ báo Sức khỏe Sinh thái (EHI)</td><td><strong>${Number(es.avg_ehi_score).toFixed(1)} / 100</strong></td><td>NDVI 2025 = ${Number(es.ndvi_2025).toFixed(3)} (Δ ${Number(es.ndvi_delta_20_25) >= 0 ? "+" : ""}${Number(es.ndvi_delta_20_25).toFixed(3)})</td></tr>
-                <tr><td>Điểm nóng suy giảm sinh thái (1 km)</td><td><strong>${es.eco_hotspot_cells} ô</strong></td><td>${es.severe_drop_cells} ô suy giảm nghiêm trọng (ΔNDVI ≤ -0,12)</td></tr>
-                <tr><td>Tổng giá trị ESV năm 2025</td><td><strong>$${Number(es.esv_2025_mil_usd).toFixed(2)} triệu USD/năm</strong></td><td>Biến động 2020–2025: ${Number(es.esv_delta_mil_usd) >= 0 ? "+" : ""}$${Number(es.esv_delta_mil_usd).toFixed(2)}M (${Number(es.esv_delta_pct).toFixed(1)}%)</td></tr>
-                <tr><td>Tổn thất ESV trực tiếp do đô thị hóa</td><td><strong style="color:#b91c1c">-$${Number(es.urban_conversion_esv_loss_mil_usd).toFixed(2)} triệu USD/năm</strong></td><td>Rừng→Đô thị: ${fmtHa(Number(es.forest_to_urban_ha), 1)} ha; NN→Đô thị: ${fmtHa(Number(es.agri_to_urban_ha), 1)} ha</td></tr>
-              </tbody>
-            </table>`;
+          ecoSummary = {
+            avgEhi: Number(es.avg_ehi_score),
+            ndvi2025: Number(es.ndvi_2025),
+            ndviDelta: Number(es.ndvi_delta_20_25),
+            ecoHotspots: Number(es.eco_hotspot_cells),
+            severeDrop: Number(es.severe_drop_cells),
+            esv2025: Number(es.esv_2025_mil_usd),
+            esvDelta: Number(es.esv_delta_mil_usd),
+            esvDeltaPct: Number(es.esv_delta_pct),
+            urbanLoss: Number(es.urban_conversion_esv_loss_mil_usd),
+            forestToUrbanHa: Number(es.forest_to_urban_ha),
+            agriToUrbanHa: Number(es.agri_to_urban_ha),
+          };
         }
       }
     } catch {
       // Bo qua neu khong tai duoc thong tin sinh thai bo tro
+    } finally {
+      setPreparingReport(false);
     }
 
     const rows2020 = stats.areaByYear.filter((r) => r.year === 2020);
     const rows2025 = stats.areaByYear.filter((r) => r.year === 2025);
-    const tableRows = [1, 2, 3, 4, 5]
-      .map((cid) => {
+    const reportData: ReportData = {
+      unitGid: stats.unit_gid,
+      unitName: stats.unit_name,
+      yearFrom,
+      yearTo,
+      dateStr: new Date().toLocaleDateString("vi-VN"),
+      kpi: {
+        totalHa: kpi.totalHa,
+        urban2025: kpi.urban2025,
+        urbanDelta: kpi.urbanDelta,
+        forest2025: kpi.forest2025,
+        forestDelta: kpi.forestDelta,
+        agri2025: kpi.agri2025,
+        agriDelta: kpi.agriDelta,
+      },
+      rows: [1, 2, 3, 4, 5].map((cid) => {
         const r20 = rows2020.find((r) => r.class_id === cid);
         const r25 = rows2025.find((r) => r.class_id === cid);
         const ha20 = r20?.area_ha ?? 0;
         const ha25 = r25?.area_ha ?? 0;
-        const delta = ha25 - ha20;
-        const name = classMap.get(cid)?.name || `Lớp ${cid}`;
-        return `<tr>
-          <td>${cid}. ${name}</td>
-          <td style="text-align:right">${fmtHa(ha20, 1)}</td>
-          <td style="text-align:right">${(r20?.area_pct ?? 0).toFixed(2)}%</td>
-          <td style="text-align:right">${fmtHa(ha25, 1)}</td>
-          <td style="text-align:right">${(r25?.area_pct ?? 0).toFixed(2)}%</td>
-          <td style="text-align:right;font-weight:700;color:${delta >= 0 ? "#15803d" : "#b91c1c"}">${delta >= 0 ? "+" : ""}${fmtHa(delta, 1)}</td>
-        </tr>`;
-      })
-      .join("");
+        return {
+          classId: cid,
+          name: classMap.get(cid)?.name || `Lớp ${cid}`,
+          ha20,
+          pct20: r20?.area_pct ?? 0,
+          ha25,
+          pct25: r25?.area_pct ?? 0,
+          delta: ha25 - ha20,
+        };
+      }),
+      topFlows: topFlows.map((f) => ({
+        fromName: SHORT_NAMES[f.from],
+        toName: SHORT_NAMES[f.to],
+        ha: f.ha,
+        pct: f.pct,
+      })),
+      eco: ecoSummary,
+    };
 
-    const flowsHtml = topFlows
-      .map(
-        (f, i) =>
-          `<tr><td>#${i + 1}</td><td>${SHORT_NAMES[f.from]} → ${SHORT_NAMES[f.to]}</td><td style="text-align:right"><strong>${fmtHa(f.ha, 1)} ha</strong></td><td style="text-align:right">${f.pct.toFixed(1)}%</td></tr>`
-      )
-      .join("");
+    const logoSrc = `${window.location.origin}/logo-dongnai.webp`;
+    const html = buildReportHtml(reportData, logoSrc);
+    setReportModal({ data: reportData, html });
+  };
 
-    const win = window.open("", "_blank", "width=900,height=780");
-    if (!win) return;
-    win.document.write(`<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8" />
-  <title>Báo cáo biến động lớp phủ - ${stats.unit_name}</title>
-  <style>
-    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 28px 36px; line-height: 1.45; font-size: 13px; }
-    .hdr { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; }
-    .hdr img { width: 54px; height: 54px; object-fit: contain; }
-    h1 { font-size: 17px; margin: 0; text-transform: uppercase; }
-    .sub { font-size: 12px; color: #475569; margin-top: 2px; }
-    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
-    .kpi { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; background: #f8fafc; }
-    .kpi .lbl { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
-    .kpi .val { font-size: 16px; font-weight: 800; margin-top: 2px; }
-    h3 { font-size: 14px; margin: 18px 0 8px; color: #0369a1; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
-    th { background: #f1f5f9; text-align: left; }
-    .ft { margin-top: 22px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
-    @media print { .no-print { display: none; } body { margin: 14px; } }
-  </style>
-</head>
-<body>
-  <div class="no-print" style="text-align:right;margin-bottom:10px">
-    <button onclick="window.print()" style="background:#0284c7;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-weight:700;cursor:pointer">In / Lưu file PDF (A4)</button>
-  </div>
-  <div class="hdr">
-    <img src="${window.location.origin}/logo-dongnai.webp" alt="Logo Đồng Nai" />
-    <div>
-      <h1>Báo cáo Biến động Lớp phủ Đất — ${stats.unit_name}</h1>
-      <div class="sub">Giai đoạn giám sát: 2020 – 2025 • Hệ thống WebGIS tỉnh Đồng Nai • Ngày xuất: ${new Date().toLocaleDateString("vi-VN")}</div>
-    </div>
-  </div>
-  <div class="kpis">
-    <div class="kpi"><div class="lbl">Tổng diện tích hợp lệ</div><div class="val">${fmtHa(kpi.totalHa, 0)} ha</div></div>
-    <div class="kpi"><div class="lbl">Đất đô thị (2025)</div><div class="val">${fmtHa(kpi.urban2025, 0)} ha</div><div style="font-size:11px;color:#b91c1c">${fmtSignedHa(kpi.urbanDelta)}</div></div>
-    <div class="kpi"><div class="lbl">Rừng / Cây lâu năm</div><div class="val">${fmtHa(kpi.forest2025, 0)} ha</div><div style="font-size:11px;color:#15803d">${fmtSignedHa(kpi.forestDelta)}</div></div>
-    <div class="kpi"><div class="lbl">Đất nông nghiệp</div><div class="val">${fmtHa(kpi.agri2025, 0)} ha</div><div style="font-size:11px;color:#b45309">${fmtSignedHa(kpi.agriDelta)}</div></div>
-  </div>
-  <h3>1. Cơ cấu &amp; Biến động 5 nhóm lớp phủ (2020 – 2025)</h3>
-  <table>
-    <thead><tr><th>Nhóm lớp phủ</th><th style="text-align:right">2020 (ha)</th><th style="text-align:right">2020 (%)</th><th style="text-align:right">2025 (ha)</th><th style="text-align:right">2025 (%)</th><th style="text-align:right">Biến động (ha)</th></tr></thead>
-    <tbody>${tableRows}</tbody>
-  </table>
-  <h3>2. Top 5 luồng chuyển đổi mạnh nhất (${yearFrom} → ${yearTo})</h3>
-  <table>
-    <thead><tr><th>Hạng</th><th>Hướng chuyển đổi</th><th style="text-align:right">Diện tích</th><th style="text-align:right">Tỷ lệ so với lớp gốc</th></tr></thead>
-    <tbody>${flowsHtml}</tbody>
-  </table>
-  ${ecoHtml}
-  <div class="ft">
-    <span>Nguồn dữ liệu: Phân loại lớp phủ 10 m (Random Forest, OA = 88,96%) • PostGIS</span>
-    <span>Sinh viên thực hiện: Phạm Hồng Duy (HCMUNRE)</span>
-  </div>
-</body>
-</html>`);
-    win.document.close();
+  const handleSaveReportPdf = async () => {
+    if (!reportModal || savingPdf) return;
+    setSavingPdf(true);
+    try {
+      const logoSrc = `${window.location.origin}/logo-dongnai.webp`;
+      await downloadReportPdf(reportModal.data, logoSrc);
+    } catch (e) {
+      console.error("Save PDF error:", e);
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
+  const handlePrintReportA4 = () => {
+    const win = reportIframeRef.current?.contentWindow;
+    if (win) {
+      win.focus();
+      win.print();
+    }
   };
 
   return (
@@ -357,11 +353,15 @@ export default function AnalyticsPanel({
         <div className="flex items-center gap-1.5">
           <button
             onClick={handlePrintPdfReport}
-            disabled={!stats || !kpi}
-            title="Tạo báo cáo phân tích tự động & In/Lưu PDF chuẩn A4"
+            disabled={!stats || !kpi || preparingReport}
+            title="Xem báo cáo phân tích A4 để Lưu PDF về máy hoặc In"
             className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-600 bg-sky-600 px-2 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
           >
-            <FileText className="h-3.5 w-3.5" />
+            {preparingReport ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5" />
+            )}
             PDF
           </button>
           <button
@@ -876,6 +876,69 @@ export default function AnalyticsPanel({
         )}
 
       </div>
+
+      {/* Modal xem truoc bao cao A4 voi 2 nut rieng: Luu PDF ve may & In bao cao */}
+      {reportModal && (
+        <div
+          className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-[2px] sm:p-5"
+          onClick={() => setReportModal(null)}
+        >
+          <div
+            className="flex h-[92vh] w-full max-w-[920px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+                  Xuất báo cáo chuẩn A4
+                </div>
+                <div className="truncate text-sm font-bold text-slate-900">
+                  Báo cáo biến động lớp phủ — {reportModal.data.unitName}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveReportPdf}
+                  disabled={savingPdf}
+                  className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {savingPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {savingPdf ? "Đang tạo PDF..." : "Lưu về máy (PDF)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintReportA4}
+                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-sky-700"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  In báo cáo (A4)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportModal(null)}
+                  title="Đóng xem trước"
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-600 transition hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-3 sm:p-5">
+              <iframe
+                ref={reportIframeRef}
+                title="Xem trước báo cáo A4"
+                srcDoc={reportModal.html}
+                className="mx-auto h-full min-h-[760px] w-full max-w-[820px] rounded-lg border border-slate-300 bg-white shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

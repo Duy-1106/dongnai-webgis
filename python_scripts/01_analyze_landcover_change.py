@@ -200,7 +200,8 @@ with open(trans_csv, "w", newline="", encoding="utf-8-sig") as f:
     w.writerows(trans_rows)
 
 print("\n--- MA TRAN CHUYEN DOI 2020 -> 2025 TOAN TINH (ha) ---")
-print(f"{'2020 \\ 2025':<14} | {'1_DoThi':>10} | {'2_NongNgh':>10} | {'3_RungCLN':>10} | {'4_MatNuoc':>10} | {'5_DatTrong':>10}")
+hdr_label = "2020 \\ 2025"
+print(f"{hdr_label:<14} | {'1_DoThi':>10} | {'2_NongNgh':>10} | {'3_RungCLN':>10} | {'4_MatNuoc':>10} | {'5_DatTrong':>10}")
 print("-" * 79)
 for r in range(5):
     row_str = " | ".join([f"{mat_20_25_prov[r, c]:>10,.1f}" for c in range(5)])

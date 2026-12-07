@@ -7,7 +7,6 @@ import {
   Building2,
   CircleDot,
   Flame,
-  Leaf,
   LineChart,
   Loader2,
   MapPinned,
@@ -312,7 +311,7 @@ export function AoiAnalysisPanel({
                   {fmt(result.urban3d.avg_dem_m, 1)} m
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  {result.ecology.cells} ô lưới 1 km
+                  {result.urban3d.cells} ô lưới 1 km
                 </div>
               </div>
             </div>
@@ -367,36 +366,32 @@ export function AoiAnalysisPanel({
               </div>
             </div>
 
-            {/* Sinh thai & Diem nong */}
-            <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-2 space-y-1">
-              <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-900">
+            {/* Diem nong bien dong lop phu 2020-2025 */}
+            <div className="rounded-lg border border-red-200/80 bg-red-50/40 p-2 space-y-1">
+              <div className="flex items-center justify-between text-[10.5px] font-bold text-red-900">
                 <span className="flex items-center gap-1">
-                  <Leaf className="h-3.5 w-3.5 text-emerald-600" /> Sinh thái &amp; Biến động
+                  <Flame className="h-3.5 w-3.5 text-red-600" /> Điểm nóng biến động (2020–2025)
                 </span>
-                <span className="font-mono text-emerald-700">
-                  EHI {fmt(result.ecology.avg_ehi, 1)}/100
+                <span className="font-mono text-red-700">
+                  TB {fmt(result.hotspots.avg_changed_pct, 1)}%
                 </span>
               </div>
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600">NDVI 2020 → 2025:</span>
-                <strong className="font-mono">
-                  {result.ecology.ndvi_2020.toFixed(3)} → {result.ecology.ndvi_2025.toFixed(3)} (
-                  {result.ecology.ndvi_delta >= 0 ? "+" : ""}
-                  {result.ecology.ndvi_delta.toFixed(3)})
+                <span className="text-slate-600">Số ô điểm nóng 1 km:</span>
+                <strong className="font-mono text-slate-900">
+                  {result.hotspots.cells} ô
                 </strong>
               </div>
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600">Điểm nóng suy giảm NDVI:</span>
-                <strong className="font-mono text-fuchsia-700">
-                  {result.ecology.eco_hotspots} ô ({result.ecology.severe_drops} nặng)
-                </strong>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="flex items-center gap-1 text-slate-600">
-                  <Flame className="h-3 w-3 text-red-500" /> Ô biến động 1 km:
-                </span>
+                <span className="text-slate-600">Đô thị hóa mới trong vùng:</span>
                 <strong className="font-mono text-red-700">
-                  {result.hotspots.cells} ô (+{fmt(result.hotspots.urban_gain_ha, 1)} ha ĐT)
+                  +{fmt(result.hotspots.urban_gain_ha, 1)} ha
+                </strong>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-600">Mất rừng / cây lâu năm:</span>
+                <strong className="font-mono text-amber-700">
+                  -{fmt(result.hotspots.forest_loss_ha, 1)} ha
                 </strong>
               </div>
             </div>
@@ -1160,8 +1155,7 @@ export function ProfileChartDrawer({
         <span>
           DEM: <strong>{data.summary.min_dem_m ?? "—"}–{data.summary.max_dem_m ?? "—"} m</strong> •
           Cao nhà max: <strong className="text-red-700">{data.summary.max_h_2023_m} m</strong> •
-          NDVI TB: <strong className="text-emerald-700">{data.summary.avg_ndvi_2025 ?? "—"}</strong> •
-          EHI TB: <strong>{data.summary.avg_ehi ?? "—"}/100</strong>
+          NDVI TB: <strong className="text-emerald-700">{data.summary.avg_ndvi_2025 ?? "—"}</strong>
         </span>
         <span>PostGIS (Copernicus DEM + OB 2.5D + Sentinel-2 NDVI)</span>
       </div>

@@ -15,20 +15,6 @@ export interface ReportFlowRow {
   pct: number;
 }
 
-export interface ReportEcoSummary {
-  avgEhi: number;
-  ndvi2025: number;
-  ndviDelta: number;
-  ecoHotspots: number;
-  severeDrop: number;
-  esv2025: number;
-  esvDelta: number;
-  esvDeltaPct: number;
-  urbanLoss: number;
-  forestToUrbanHa: number;
-  agriToUrbanHa: number;
-}
-
 export interface ReportData {
   unitGid: string;
   unitName: string;
@@ -46,7 +32,6 @@ export interface ReportData {
   };
   rows: ReportClassRow[];
   topFlows: ReportFlowRow[];
-  eco: ReportEcoSummary | null;
 }
 
 function fmtHa(val: number, digits = 1): string {
@@ -92,20 +77,6 @@ export function buildReportHtml(data: ReportData, logoSrc: string): string {
         `<tr><td>#${i + 1}</td><td>${escapeHtml(f.fromName)} → ${escapeHtml(f.toName)}</td><td style="text-align:right"><strong>${fmtHa(f.ha, 1)} ha</strong></td><td style="text-align:right">${f.pct.toFixed(1)}%</td></tr>`
     )
     .join("");
-
-  const ecoHtml = data.eco
-    ? `
-      <h3>3. Đánh giá Sức khỏe &amp; Giá trị Dịch vụ Hệ sinh thái (ESV — Costanza 1997)</h3>
-      <table>
-        <thead><tr><th>Chỉ số sinh thái</th><th>Giá trị</th><th>Ghi chú</th></tr></thead>
-        <tbody>
-          <tr><td>Chỉ báo Sức khỏe Sinh thái (EHI)</td><td><strong>${data.eco.avgEhi.toFixed(1)} / 100</strong></td><td>NDVI 2025 = ${data.eco.ndvi2025.toFixed(3)} (Δ ${data.eco.ndviDelta >= 0 ? "+" : ""}${data.eco.ndviDelta.toFixed(3)})</td></tr>
-          <tr><td>Điểm nóng suy giảm sinh thái (1 km)</td><td><strong>${data.eco.ecoHotspots} ô</strong></td><td>${data.eco.severeDrop} ô suy giảm nghiêm trọng (ΔNDVI ≤ -0,12)</td></tr>
-          <tr><td>Tổng giá trị ESV năm 2025</td><td><strong>$${data.eco.esv2025.toFixed(2)} triệu USD/năm</strong></td><td>Biến động 2020–2025: ${data.eco.esvDelta >= 0 ? "+" : ""}$${data.eco.esvDelta.toFixed(2)}M (${data.eco.esvDeltaPct.toFixed(1)}%)</td></tr>
-          <tr><td>Tổn thất ESV trực tiếp do đô thị hóa</td><td><strong style="color:#b91c1c">-$${data.eco.urbanLoss.toFixed(2)} triệu USD/năm</strong></td><td>Rừng→Đô thị: ${fmtHa(data.eco.forestToUrbanHa, 1)} ha; NN→Đô thị: ${fmtHa(data.eco.agriToUrbanHa, 1)} ha</td></tr>
-        </tbody>
-      </table>`
-    : "";
 
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -156,7 +127,6 @@ export function buildReportHtml(data: ReportData, logoSrc: string): string {
     <thead><tr><th>Hạng</th><th>Hướng chuyển đổi</th><th style="text-align:right">Diện tích</th><th style="text-align:right">Tỷ lệ so với lớp gốc</th></tr></thead>
     <tbody>${flowsHtml}</tbody>
   </table>
-  ${ecoHtml}
   <div class="ft">
     <span>Nguồn dữ liệu: Phân loại lớp phủ 10 m (Random Forest, OA = 88,96%) • PostGIS</span>
     <span>Sinh viên thực hiện: Phạm Hồng Duy (HCMUNRE)</span>
@@ -475,42 +445,7 @@ export async function downloadReportPdf(data: ReportData, logoSrc: string): Prom
     ])
   );
 
-  // 5. Bang 3: Suc khoe & gia tri he sinh thai (neu co)
-  if (data.eco) {
-    const e = data.eco;
-    drawTable(
-      "3. Đánh giá Sức khỏe & Giá trị Dịch vụ Hệ sinh thái (ESV — Costanza 1997)",
-      [
-        { text: "Chỉ số sinh thái", widthPct: 33, align: "left" },
-        { text: "Giá trị", widthPct: 24, align: "left" },
-        { text: "Ghi chú", widthPct: 43, align: "left" },
-      ],
-      [
-        [
-          { text: "Chỉ báo Sức khỏe Sinh thái (EHI)", align: "left" },
-          { text: `${e.avgEhi.toFixed(1)} / 100`, align: "left", bold: true },
-          { text: `NDVI 2025 = ${e.ndvi2025.toFixed(3)} (Δ ${e.ndviDelta >= 0 ? "+" : ""}${e.ndviDelta.toFixed(3)})`, align: "left" },
-        ],
-        [
-          { text: "Điểm nóng suy giảm sinh thái (1 km)", align: "left" },
-          { text: `${e.ecoHotspots} ô`, align: "left", bold: true },
-          { text: `${e.severeDrop} ô suy giảm nghiêm trọng (ΔNDVI ≤ -0,12)`, align: "left" },
-        ],
-        [
-          { text: "Tổng giá trị ESV năm 2025", align: "left" },
-          { text: `$${e.esv2025.toFixed(2)} triệu USD/năm`, align: "left", bold: true },
-          { text: `Biến động 2020–2025: ${e.esvDelta >= 0 ? "+" : ""}$${e.esvDelta.toFixed(2)}M (${e.esvDeltaPct.toFixed(1)}%)`, align: "left" },
-        ],
-        [
-          { text: "Tổn thất ESV trực tiếp do đô thị hóa", align: "left" },
-          { text: `-$${e.urbanLoss.toFixed(2)} triệu USD/năm`, align: "left", bold: true, color: "#b91c1c" },
-          { text: `Rừng→ĐT: ${fmtHa(e.forestToUrbanHa, 1)} ha; NN→ĐT: ${fmtHa(e.agriToUrbanHa, 1)} ha`, align: "left" },
-        ],
-      ]
-    );
-  }
-
-  // 6. Footer o cuoi trang A4
+  // 5. Footer o cuoi trang A4
   const footerY = Math.max(y + 12, H - M - 46);
   ctx.strokeStyle = "#cbd5e1";
   ctx.lineWidth = 2;

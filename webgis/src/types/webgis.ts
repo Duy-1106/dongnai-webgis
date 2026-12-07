@@ -85,15 +85,6 @@ export interface TransitionRow {
   pct_of_from: number;
 }
 
-export interface MarkovForecastRow {
-  class_id: number;
-  class_name: string;
-  area_2025_ha: number;
-  area_2030_ha: number;
-  pct_2030: number;
-  delta_25_30_ha: number;
-}
-
 export interface StatsResponse {
   unit_gid: string;
   unit_name: string;
@@ -101,7 +92,6 @@ export interface StatsResponse {
   year_to: number;
   areaByYear: AreaStatRow[];
   transitions: TransitionRow[];
-  forecast2030: MarkovForecastRow[];
 }
 
 export interface DistrictFeatureProperties extends DistrictRanking {
@@ -191,104 +181,6 @@ export const CAMERA_PRESETS_3D: CameraPreset3D[] = [
   { id: "lt", label: "Long Thành", center: [107.045, 10.79], zoom: 11.6, pitch: 58, bearing: -18 },
   { id: "nt", label: "Nhơn Trạch", center: [106.89, 10.72], zoom: 11.8, pitch: 58, bearing: 15 },
 ];
-export type EcoOverlayMode = "off" | "hotspots" | "ehi";
-export type EsvSchemeCode = "costanza_1997" | "costanza_2014";
-
-export interface EcoNdviYearPoint {
-  year: number;
-  ndvi: number;
-}
-
-export interface EcoEsvYearPoint {
-  year: number;
-  total_mil_usd: number;
-  forest_mil_usd: number;
-  water_mil_usd: number;
-  agri_mil_usd: number;
-  bare_mil_usd: number;
-}
-
-export interface EcoSensitivityRow {
-  class_id: number;
-  class_name: string;
-  biome_proxy: string;
-  vc_usd_ha_yr: number;
-  price_year: number;
-  area_2025_ha: number;
-  esv_2025_mil_usd: number;
-  cs_value: number;
-  citation: string;
-  notes: string;
-}
-
-export interface EcoDistrictRow {
-  unit_gid: string;
-  unit_name: string;
-  unit_type: string;
-  ndvi_2020: number;
-  ndvi_2025: number;
-  ndvi_delta_20_25: number;
-  avg_ehi_score: number;
-  eco_hotspot_cells: number;
-  severe_drop_cells: number;
-  esv_2020_mil_usd: number;
-  esv_2025_mil_usd: number;
-  esv_delta_mil_usd: number;
-}
-
-export interface EcologyResponse {
-  unit_gid: string;
-  unit_name: string;
-  scheme: EsvSchemeCode;
-  scheme_name: string;
-  price_year: number;
-  summary: {
-    avg_ehi_score: number;
-    ndvi_2020: number;
-    ndvi_2025: number;
-    ndvi_delta_20_25: number;
-    ndwi_2020: number;
-    ndwi_2025: number;
-    eco_hotspot_cells: number;
-    severe_drop_cells: number;
-    esv_2020_mil_usd: number;
-    esv_2025_mil_usd: number;
-    esv_delta_mil_usd: number;
-    esv_delta_pct: number;
-    forest_to_urban_ha: number;
-    agri_to_urban_ha: number;
-    urban_conversion_esv_loss_mil_usd: number;
-    water_2020_ha: number;
-    water_2025_ha: number;
-  };
-  ndviSeries: EcoNdviYearPoint[];
-  esvSeries: EcoEsvYearPoint[];
-  sensitivity: EcoSensitivityRow[];
-  districts: EcoDistrictRow[];
-}
-
-export interface EcoGridFeatureProperties {
-  gid: number;
-  cell_code: string;
-  unit_gid: string;
-  unit_name: string;
-  ndvi_2020: number;
-  ndvi_2021: number;
-  ndvi_2022: number;
-  ndvi_2023: number;
-  ndvi_2024: number;
-  ndvi_2025: number;
-  ndvi_delta_20_25: number;
-  ndwi_2025: number;
-  ehi_score: number;
-  eco_status: string;
-  is_eco_hotspot: boolean;
-}
-
-export type EcoGridFeatureCollection = GeoJSON.FeatureCollection<
-  GeoJSON.Polygon,
-  EcoGridFeatureProperties
->;
 
 export interface Urban3DFeatureProperties {
   gid: number;

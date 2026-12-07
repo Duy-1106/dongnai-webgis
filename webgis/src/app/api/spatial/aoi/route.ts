@@ -27,15 +27,6 @@ export interface AoiAnalysisResponse {
     ghsl_2020_mil_m3: number;
     ghsl_2025_mil_m3: number;
   };
-  ecology: {
-    cells: number;
-    ndvi_2020: number;
-    ndvi_2025: number;
-    ndvi_delta: number;
-    avg_ehi: number;
-    eco_hotspots: number;
-    severe_drops: number;
-  };
   hotspots: {
     cells: number;
     avg_changed_pct: number;
@@ -89,7 +80,7 @@ export async function POST(req: NextRequest) {
     const geomJson = JSON.stringify(geom);
 
     // Chay song song cac truy van khong gian ST_Intersects / ST_Intersection tren PostGIS
-    const [metaRes, distRes, u3dRes, ecoRes, hotRes, roadRes, waterRes] = await Promise.all([
+    const [metaRes, distRes, u3dRes, hotRes, roadRes, waterRes] = await Promise.all([
       pool.query(
         `WITH aoi AS (
            SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)) AS g
@@ -138,22 +129,6 @@ export async function POST(req: NextRequest) {
            COALESCE(ROUND((SUM(u.ghsl_v_2025) / 1000000.0)::numeric, 2), 0)::float AS ghsl_2025_mil_m3
          FROM urban_3d_grid_1km u, aoi
          WHERE ST_Intersects(u.geom, aoi.g)`,
-        [geomJson]
-      ),
-      pool.query(
-        `WITH aoi AS (
-           SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)) AS g
-         )
-         SELECT
-           COUNT(*)::int AS cells,
-           COALESCE(ROUND(AVG(e.ndvi_2020)::numeric, 4), 0)::float AS ndvi_2020,
-           COALESCE(ROUND(AVG(e.ndvi_2025)::numeric, 4), 0)::float AS ndvi_2025,
-           COALESCE(ROUND(AVG(e.ndvi_delta_20_25)::numeric, 4), 0)::float AS ndvi_delta,
-           COALESCE(ROUND(AVG(e.ehi_score)::numeric, 1), 0)::float AS avg_ehi,
-           COUNT(*) FILTER (WHERE e.is_eco_hotspot)::int AS eco_hotspots,
-           COUNT(*) FILTER (WHERE e.ndvi_delta_20_25 <= -0.12)::int AS severe_drops
-         FROM ecology_grid_1km e, aoi
-         WHERE ST_Intersects(e.geom, aoi.g)`,
         [geomJson]
       ),
       pool.query(
@@ -244,7 +219,6 @@ export async function POST(req: NextRequest) {
       perimeter_km: meta.perimeter_km,
       districts: distRes.rows,
       urban3d: u3dRes.rows[0],
-      ecology: ecoRes.rows[0],
       hotspots: hotRes.rows[0],
       infrastructure: {
         road_segments: roadRes.rows[0]?.road_segments ?? 0,

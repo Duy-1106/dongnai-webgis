@@ -39,9 +39,6 @@ import type {
   BasemapType,
   DistrictFeatureCollection,
   DistrictFeatureProperties,
-  EcoGridFeatureCollection,
-  EcoGridFeatureProperties,
-  EcoOverlayMode,
   HotspotFeatureCollection,
   HotspotFeatureProperties,
   IdentifyResponse,
@@ -191,8 +188,6 @@ interface DongNaiMapProps {
   showHillshade: boolean;
   showHotspots: boolean;
   hotspotMinPct: number;
-  ecoOverlay: EcoOverlayMode;
-  ecoGridGeoJson: EcoGridFeatureCollection | null;
   selectedUnitGid: string;
   provinceUnitGid: string;
   classes: LandcoverClass[];
@@ -215,8 +210,6 @@ export default function DongNaiMap({
   showHillshade,
   showHotspots,
   hotspotMinPct,
-  ecoOverlay,
-  ecoGridGeoJson,
   selectedUnitGid,
   provinceUnitGid,
   classes,
@@ -237,7 +230,6 @@ export default function DongNaiMap({
   const districtsLayerRef = useRef<L.GeoJSON | null>(null);
   const labelsLayerRef = useRef<L.LayerGroup | null>(null);
   const hotspotsLayerRef = useRef<L.GeoJSON | null>(null);
-  const ecoLayerRef = useRef<L.GeoJSON | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const searchMarkerRef = useRef<L.Marker | null>(null);
   const measureGroupRef = useRef<L.LayerGroup | null>(null);
@@ -879,150 +871,6 @@ export default function DongNaiMap({
 
     hotspotsLayerRef.current = hLayer;
   }, [showHotspots, hotspotsGeoJson, hotspotMinPct, selectedUnitGid, provinceUnitGid]);
-
-  // Lop Giam sat Sinh thai (Canvas 60FPS — doi nam cap nhat tuc thi khong can keo ban do)
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    if (ecoLayerRef.current) {
-      map.removeLayer(ecoLayerRef.current);
-      ecoLayerRef.current = null;
-    }
-
-    if (ecoOverlay === "off" || !ecoGridGeoJson) return;
-
-    const filteredFeatures = ecoGridGeoJson.features.filter((f) => {
-      const p = f.properties;
-      const matchUnit =
-        !selectedUnitGid ||
-        selectedUnitGid === provinceUnitGid ||
-        p.unit_gid === selectedUnitGid;
-      if (!matchUnit) return false;
-      if (ecoOverlay === "hotspots") return p.is_eco_hotspot;
-      return true;
-    });
-
-    const getYearMetrics = (p: EcoGridFeatureProperties, y: number) => {
-      const ndviByY: Record<number, number | undefined> = {
-        2020: p.ndvi_2020,
-        2021: p.ndvi_2021,
-        2022: p.ndvi_2022,
-        2023: p.ndvi_2023,
-        2024: p.ndvi_2024,
-        2025: p.ndvi_2025,
-      };
-      const ndviCur = ndviByY[y] ?? p.ndvi_2025;
-      const ehiCur =
-        y === 2025
-          ? p.ehi_score
-          : Math.max(0, Math.min(100, p.ehi_score + (ndviCur - p.ndvi_2025) * 90));
-      const statusCur =
-        ehiCur >= 75 ? "Tốt" : ehiCur >= 60 ? "Khá" : ehiCur >= 45 ? "Trung bình" : "Yếu";
-      return { ndviCur, ehiCur, statusCur };
-    };
-
-    const yNow = yearRef.current;
-    const eLayer = L.geoJSON(
-      { type: "FeatureCollection", features: filteredFeatures } as GeoJSON.FeatureCollection,
-      {
-        style: (feature) => {
-          const p = feature?.properties as EcoGridFeatureProperties | undefined;
-          if (ecoOverlay === "hotspots") {
-            const severe = (p?.ndvi_delta_20_25 ?? 0) <= -0.12;
-            return {
-              renderer: canvasRendererRef.current ?? undefined,
-              color: severe ? "#701a75" : "#9d174d",
-              weight: 0.6,
-              fillColor: severe ? "#a21caf" : "#ec4899",
-              fillOpacity: severe ? 0.78 : 0.6,
-            };
-          }
-          const ehi = p ? getYearMetrics(p, yNow).ehiCur : 50;
-          const fillColor =
-            ehi >= 75 ? "#15803d" : ehi >= 60 ? "#65a30d" : ehi >= 45 ? "#f59e0b" : "#dc2626";
-          return {
-            renderer: canvasRendererRef.current ?? undefined,
-            color: fillColor,
-            weight: 0.2,
-            fillColor,
-            fillOpacity: 0.62,
-          };
-        },
-        onEachFeature: (feature, layer) => {
-          const p = feature.properties as EcoGridFeatureProperties;
-          const { ndviCur, ehiCur, statusCur } = getYearMetrics(p, yNow);
-          const sign = p.ndvi_delta_20_25 >= 0 ? "+" : "";
-          layer.bindTooltip(
-            `<div style="font-size:11px;line-height:1.35">
-              <strong>Ô sinh thái ${p.cell_code} (${p.unit_name})</strong><br/>
-              Chỉ báo EHI (${yNow}): <strong>${ehiCur.toFixed(1)} / 100</strong> (${statusCur})<br/>
-              NDVI (${yNow}): <strong>${ndviCur.toFixed(3)}</strong> • 20→25: <strong>${sign}${p.ndvi_delta_20_25.toFixed(3)}</strong>
-            </div>`,
-            { sticky: true, direction: "top" }
-          );
-        },
-      }
-    ).addTo(map);
-    eLayer.bringToFront();
-
-    ecoLayerRef.current = eLayer;
-  }, [ecoOverlay, ecoGridGeoJson, selectedUnitGid, provinceUnitGid]);
-
-  // Cap nhat mau sac & tooltip lop Suc khoe EHI tuc thi (<5ms) khi doi nam
-  useEffect(() => {
-    const eLayer = ecoLayerRef.current;
-    if (!eLayer || ecoOverlay === "off") return;
-
-    const getYearMetrics = (p: EcoGridFeatureProperties, y: number) => {
-      const ndviByY: Record<number, number | undefined> = {
-        2020: p.ndvi_2020,
-        2021: p.ndvi_2021,
-        2022: p.ndvi_2022,
-        2023: p.ndvi_2023,
-        2024: p.ndvi_2024,
-        2025: p.ndvi_2025,
-      };
-      const ndviCur = ndviByY[y] ?? p.ndvi_2025;
-      const ehiCur =
-        y === 2025
-          ? p.ehi_score
-          : Math.max(0, Math.min(100, p.ehi_score + (ndviCur - p.ndvi_2025) * 90));
-      const statusCur =
-        ehiCur >= 75 ? "Tốt" : ehiCur >= 60 ? "Khá" : ehiCur >= 45 ? "Trung bình" : "Yếu";
-      return { ndviCur, ehiCur, statusCur };
-    };
-
-    if (ecoOverlay === "ehi") {
-      eLayer.setStyle((feature) => {
-        const p = feature?.properties as EcoGridFeatureProperties | undefined;
-        const ehi = p ? getYearMetrics(p, year).ehiCur : 50;
-        const fillColor =
-          ehi >= 75 ? "#15803d" : ehi >= 60 ? "#65a30d" : ehi >= 45 ? "#f59e0b" : "#dc2626";
-        return {
-          color: fillColor,
-          weight: 0.2,
-          fillColor,
-          fillOpacity: 0.62,
-        };
-      });
-      eLayer.eachLayer((subLayer) => {
-        const feat = (subLayer as L.GeoJSON & { feature?: GeoJSON.Feature }).feature;
-        const p = feat?.properties as EcoGridFeatureProperties | undefined;
-        if (!p) return;
-        const { ndviCur, ehiCur, statusCur } = getYearMetrics(p, year);
-        const sign = p.ndvi_delta_20_25 >= 0 ? "+" : "";
-        subLayer.setTooltipContent(
-          `<div style="font-size:11px;line-height:1.35">
-            <strong>Ô sinh thái ${p.cell_code} (${p.unit_name})</strong><br/>
-            Chỉ báo EHI (${year}): <strong>${ehiCur.toFixed(1)} / 100</strong> (${statusCur})<br/>
-            NDVI (${year}): <strong>${ndviCur.toFixed(3)}</strong> • 20→25: <strong>${sign}${p.ndvi_delta_20_25.toFixed(3)}</strong>
-          </div>`
-        );
-      });
-    }
-    eLayer.bringToFront();
-  }, [year, ecoOverlay]);
 
   // Thu phong khi chon don vi hanh chinh
   useEffect(() => {
@@ -1834,33 +1682,6 @@ export default function DongNaiMap({
                   <div className="flex items-center gap-2 text-[11px]">
                     <span className="h-2.5 w-4 rounded-sm border border-sky-700 bg-sky-400/40" />
                     <span>Sông ngòi &amp; Hồ</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {ecoOverlay !== "off" && (
-              <div className="mt-2 border-t border-slate-200 pt-2">
-                <div className="mb-1 text-[11px] font-semibold text-emerald-800">
-                  {ecoOverlay === "hotspots"
-                    ? "Điểm nóng suy giảm (20–25)"
-                    : `Chỉ báo Sinh thái EHI (${year})`}
-                </div>
-                {ecoOverlay === "hotspots" ? (
-                  <div className="flex items-center gap-2 text-[10px]">
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-[#a21caf]" /> ≤-0,12
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-sm bg-[#ec4899]" /> -0,12→-0,07
-                    </span>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-1 text-[10px]">
-                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#15803d]" /> Tốt (≥75)</span>
-                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#65a30d]" /> Khá (60–75)</span>
-                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#f59e0b]" /> TB (45–60)</span>
-                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#dc2626]" /> Yếu (&lt;45)</span>
                   </div>
                 )}
               </div>

@@ -21,7 +21,6 @@ import {
   Download,
   FileText,
   Grid3X3,
-  Leaf,
   Loader2,
   Printer,
   TrendingDown,
@@ -29,19 +28,17 @@ import {
   X,
 } from "lucide-react";
 import SankeyTransitionChart from "@/components/SankeyTransitionChart";
-import EcologyPanel from "@/components/EcologyPanel";
 import {
   buildReportHtml,
   downloadReportPdf,
   type ReportData,
-  type ReportEcoSummary,
 } from "@/lib/reportPdf";
 import type {
   OverviewResponse,
   StatsResponse,
 } from "@/types/webgis";
 
-type TabId = "overview" | "matrix" | "ranking" | "ecology";
+type TabId = "overview" | "matrix" | "ranking";
 
 const SHORT_NAMES: Record<number, string> = {
   1: "Đô thị",
@@ -91,7 +88,6 @@ export default function AnalyticsPanel({
     data: ReportData;
     html: string;
   } | null>(null);
-  const [preparingReport, setPreparingReport] = useState(false);
   const [savingPdf, setSavingPdf] = useState(false);
   const reportIframeRef = useRef<HTMLIFrameElement | null>(null);
   const currentQueryKey = selectedUnitGid
@@ -238,38 +234,8 @@ export default function AnalyticsPanel({
   };
 
   // Xuat bao cao tong hop tu dong chuan in A4 / Luu PDF theo khu vuc dang chon
-  const handlePrintPdfReport = async () => {
-    if (!stats || !kpi || preparingReport) return;
-    setPreparingReport(true);
-    let ecoSummary: ReportEcoSummary | null = null;
-    try {
-      const res = await fetch(
-        `/api/ecology?unit_gid=${encodeURIComponent(stats.unit_gid)}&scheme=costanza_1997`
-      );
-      if (res.ok) {
-        const eco = await res.json();
-        const es = eco?.summary;
-        if (es) {
-          ecoSummary = {
-            avgEhi: Number(es.avg_ehi_score),
-            ndvi2025: Number(es.ndvi_2025),
-            ndviDelta: Number(es.ndvi_delta_20_25),
-            ecoHotspots: Number(es.eco_hotspot_cells),
-            severeDrop: Number(es.severe_drop_cells),
-            esv2025: Number(es.esv_2025_mil_usd),
-            esvDelta: Number(es.esv_delta_mil_usd),
-            esvDeltaPct: Number(es.esv_delta_pct),
-            urbanLoss: Number(es.urban_conversion_esv_loss_mil_usd),
-            forestToUrbanHa: Number(es.forest_to_urban_ha),
-            agriToUrbanHa: Number(es.agri_to_urban_ha),
-          };
-        }
-      }
-    } catch {
-      // Bo qua neu khong tai duoc thong tin sinh thai bo tro
-    } finally {
-      setPreparingReport(false);
-    }
+  const handlePrintPdfReport = () => {
+    if (!stats || !kpi) return;
 
     const rows2020 = stats.areaByYear.filter((r) => r.year === 2020);
     const rows2025 = stats.areaByYear.filter((r) => r.year === 2025);
@@ -309,7 +275,6 @@ export default function AnalyticsPanel({
         ha: f.ha,
         pct: f.pct,
       })),
-      eco: ecoSummary,
     };
 
     const logoSrc = `${window.location.origin}/logo-dongnai.webp`;
@@ -353,15 +318,11 @@ export default function AnalyticsPanel({
         <div className="flex items-center gap-1.5">
           <button
             onClick={handlePrintPdfReport}
-            disabled={!stats || !kpi || preparingReport}
+            disabled={!stats || !kpi}
             title="Xem báo cáo phân tích A4 để Lưu PDF về máy hoặc In"
             className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-600 bg-sky-600 px-2 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
           >
-            {preparingReport ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileText className="h-3.5 w-3.5" />
-            )}
+            <FileText className="h-3.5 w-3.5" />
             PDF
           </button>
           <button
@@ -385,14 +346,13 @@ export default function AnalyticsPanel({
         </div>
       </div>
 
-      {/* 4 Tab chuyen doi sach gon */}
-      <div className="grid grid-cols-4 border-b border-slate-200 bg-white text-[11px] font-semibold">
+      {/* 3 Tab chuyen doi sach gon tap trung vao bien dong lop phu dat */}
+      <div className="grid grid-cols-3 border-b border-slate-200 bg-white text-[11px] font-semibold">
         {(
           [
             { id: "overview", label: "Diễn biến", icon: BarChart3 },
             { id: "matrix", label: "Ma trận", icon: Grid3X3 },
             { id: "ranking", label: "11 Huyện", icon: Award },
-            { id: "ecology", label: "Sinh thái", icon: Leaf },
           ] as { id: TabId; label: string; icon: typeof BarChart3 }[]
         ).map((tab) => {
           const Icon = tab.icon;
@@ -573,47 +533,6 @@ export default function AnalyticsPanel({
                 ))}
               </div>
             </div>
-
-            {/* Du bao xu the 2030 theo mo hinh Chuoi Markov (tu ma tran 2020->2025) */}
-            {stats?.forecast2030 && stats.forecast2030.length > 0 && (
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-xs font-bold text-indigo-950">
-                    Dự báo xu thế năm 2030 (Chuỗi Markov)
-                  </span>
-                  <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">
-                    Mô phỏng
-                  </span>
-                </div>
-                <div className="divide-y divide-indigo-100/80 text-[11px]">
-                  {stats.forecast2030.map((f) => (
-                    <div key={f.class_id} className="flex items-center justify-between py-1">
-                      <span className="flex items-center gap-1.5 text-slate-700">
-                        <span
-                          className="h-2.5 w-2.5 rounded-sm"
-                          style={{ backgroundColor: classMap.get(f.class_id)?.color }}
-                        />
-                        {SHORT_NAMES[f.class_id] || f.class_name}
-                      </span>
-                      <span className="font-mono text-slate-900">
-                        <strong>{fmtHa(f.area_2030_ha, 0)} ha</strong>{" "}
-                        <span
-                          className={`text-[10px] font-semibold ${
-                            f.delta_25_30_ha >= 0 ? "text-emerald-700" : "text-red-700"
-                          }`}
-                        >
-                          ({f.delta_25_30_ha >= 0 ? "+" : ""}
-                          {fmtHa(f.delta_25_30_ha, 0)})
-                        </span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-[9.5px] leading-snug text-indigo-900/75">
-                  * Kịch bản xu thế cơ sở (A₂₀₃₀ = A₂₀₂₅ × P₂₀₂₀→₂₀₂₅) tính từ ma trận chuyển đổi thực nghiệm, chưa xét điều chỉnh quy hoạch mới.
-                </p>
-              </div>
-            )}
           </>
         )}
 
@@ -864,15 +783,6 @@ export default function AnalyticsPanel({
             </div>
 
           </>
-        )}
-
-        {/* ==================== TAB 4: GIAM SAT SUC KHOE & GIA TRI SINH THAI (ESV) ==================== */}
-        {activeTab === "ecology" && (
-          <EcologyPanel
-            selectedUnitGid={selectedUnitGid}
-            activeYear={activeYear}
-            onSelectUnit={onSelectUnit}
-          />
         )}
 
       </div>

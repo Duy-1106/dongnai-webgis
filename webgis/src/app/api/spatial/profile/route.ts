@@ -14,7 +14,6 @@ export interface ProfileSamplePoint {
   vol_2025_k_m3: number;
   ndvi_2020: number | null;
   ndvi_2025: number | null;
-  ehi_score: number | null;
 }
 
 export interface SpatialProfileResponse {
@@ -25,7 +24,6 @@ export interface SpatialProfileResponse {
     max_dem_m: number | null;
     max_h_2023_m: number;
     avg_ndvi_2025: number | null;
-    avg_ehi: number | null;
     districts: string[];
   };
   samples: ProfileSamplePoint[];
@@ -94,8 +92,7 @@ export async function POST(req: NextRequest) {
          COALESCE(u.h_2023, 0)::float AS h_2023_m,
          ROUND((COALESCE(u.vol_2025, 0) / 1000.0)::numeric, 1)::float AS vol_2025_k_m3,
          e.ndvi_2020::float AS ndvi_2020,
-         e.ndvi_2025::float AS ndvi_2025,
-         e.ehi_score::float AS ehi_score
+         e.ndvi_2025::float AS ndvi_2025
        FROM pts p
        LEFT JOIN LATERAL (
          SELECT unit_name, dem_m, h_2023, vol_2025
@@ -104,7 +101,7 @@ export async function POST(req: NextRequest) {
          LIMIT 1
        ) u ON TRUE
        LEFT JOIN LATERAL (
-         SELECT unit_name, ndvi_2020, ndvi_2025, ehi_score
+         SELECT unit_name, ndvi_2020, ndvi_2025
          FROM ecology_grid_1km e0
          WHERE ST_Intersects(e0.geom, p.pt)
          LIMIT 1
@@ -133,12 +130,10 @@ export async function POST(req: NextRequest) {
       vol_2025_k_m3: Number(r.vol_2025_k_m3 ?? 0),
       ndvi_2020: r.ndvi_2020 !== null && r.ndvi_2020 !== undefined ? Number(r.ndvi_2020) : null,
       ndvi_2025: r.ndvi_2025 !== null && r.ndvi_2025 !== undefined ? Number(r.ndvi_2025) : null,
-      ehi_score: r.ehi_score !== null && r.ehi_score !== undefined ? Number(r.ehi_score) : null,
     }));
 
     const dems = samples.map((s) => s.dem_m).filter((v): v is number => v !== null);
     const ndvis = samples.map((s) => s.ndvi_2025).filter((v): v is number => v !== null);
-    const ehis = samples.map((s) => s.ehi_score).filter((v): v is number => v !== null);
     const districtSet = new Set<string>();
     for (const s of samples) {
       if (s.unit_name) districtSet.add(s.unit_name);
@@ -154,9 +149,6 @@ export async function POST(req: NextRequest) {
         avg_ndvi_2025: ndvis.length
           ? Number((ndvis.reduce((a, b) => a + b, 0) / ndvis.length).toFixed(3))
           : null,
-        avg_ehi: ehis.length
-          ? Number((ehis.reduce((a, b) => a + b, 0) / ehis.length).toFixed(1))
-          : null,
         districts: Array.from(districtSet),
       },
       samples,
@@ -166,7 +158,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("API /api/spatial/profile error:", error);
     return NextResponse.json(
-      { error: "Không thể trích xuất mặt cắt địa hình & sinh thái dọc tuyến từ PostGIS." },
+      { error: "Không thể trích xuất mặt cắt địa hình & lớp phủ dọc tuyến từ PostGIS." },
       { status: 500 }
     );
   }

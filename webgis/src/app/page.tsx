@@ -9,7 +9,6 @@ import {
   Flame,
   Info,
   Layers,
-  Leaf,
   Map as MapIcon,
   Mountain,
   PanelLeftClose,
@@ -31,8 +30,6 @@ import {
   type CameraPreset3D,
   type CompareStyle,
   type DistrictFeatureCollection,
-  type EcoGridFeatureCollection,
-  type EcoOverlayMode,
   type HotspotFeatureCollection,
   type LayerMode,
   type Metric3DMode,
@@ -95,11 +92,6 @@ export default function HomePage() {
   const [showHillshade, setShowHillshade] = useState<boolean>(false);
   const [showHotspots, setShowHotspots] = useState<boolean>(false);
   const [hotspotMinPct, setHotspotMinPct] = useState<number>(40);
-  const [ecoOverlay, setEcoOverlay] = useState<EcoOverlayMode>("off");
-  const [ecoHotspotsGeoJson, setEcoHotspotsGeoJson] =
-    useState<EcoGridFeatureCollection | null>(null);
-  const [ecoEhiGeoJson, setEcoEhiGeoJson] =
-    useState<EcoGridFeatureCollection | null>(null);
 
   // Trang thai rieng cho 3D (dieu khien gon trong Sidebar trai, khong che ban do)
   const [metric3D, setMetric3D] = useState<Metric3DMode>("volume");
@@ -171,21 +163,6 @@ export default function HomePage() {
         .catch((err) => console.error("Load hotspots error:", err));
     }
   }, [showHotspots, hotspotsGeoJson]);
-
-  useEffect(() => {
-    if (ecoOverlay === "hotspots" && !ecoHotspotsGeoJson) {
-      fetch("/api/ecology/grid?mode=hotspots")
-        .then((r) => r.json())
-        .then((data: EcoGridFeatureCollection) => setEcoHotspotsGeoJson(data))
-        .catch((err) => console.error("Load eco hotspots error:", err));
-    }
-    if (ecoOverlay === "ehi" && !ecoEhiGeoJson) {
-      fetch("/api/ecology/grid?mode=ehi")
-        .then((r) => r.json())
-        .then((data: EcoGridFeatureCollection) => setEcoEhiGeoJson(data))
-        .catch((err) => console.error("Load eco EHI grid error:", err));
-    }
-  }, [ecoOverlay, ecoHotspotsGeoJson, ecoEhiGeoJson]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -622,39 +599,6 @@ export default function HomePage() {
                       </div>
                     )}
                   </div>
-
-                  <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-2 space-y-1.5">
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-800">
-                      <Leaf className="h-3.5 w-3.5" />
-                      Sinh thái
-                    </div>
-                    <div className="grid grid-cols-3 gap-1 rounded bg-white p-0.5 text-[10px] font-semibold border border-emerald-100">
-                      <button
-                        onClick={() => setEcoOverlay("off")}
-                        className={`rounded py-1 ${
-                          ecoOverlay === "off" ? "bg-slate-800 text-white" : "text-slate-600"
-                        }`}
-                      >
-                        Tắt
-                      </button>
-                      <button
-                        onClick={() => setEcoOverlay("hotspots")}
-                        className={`rounded py-1 ${
-                          ecoOverlay === "hotspots" ? "bg-fuchsia-700 text-white" : "text-slate-600"
-                        }`}
-                      >
-                        Suy giảm
-                      </button>
-                      <button
-                        onClick={() => setEcoOverlay("ehi")}
-                        className={`rounded py-1 ${
-                          ecoOverlay === "ehi" ? "bg-emerald-600 text-white" : "text-slate-600"
-                        }`}
-                      >
-                        EHI
-                      </button>
-                    </div>
-                  </div>
                 </div>
 
                 {/* 3. Nen ban do */}
@@ -974,8 +918,6 @@ export default function HomePage() {
               showHillshade={showHillshade}
               showHotspots={showHotspots}
               hotspotMinPct={hotspotMinPct}
-              ecoOverlay={ecoOverlay}
-              ecoGridGeoJson={ecoOverlay === "ehi" ? ecoEhiGeoJson : ecoHotspotsGeoJson}
               selectedUnitGid={selectedUnitGid}
               provinceUnitGid={overview?.provinceUnitGid || ""}
               classes={overview?.classes || []}

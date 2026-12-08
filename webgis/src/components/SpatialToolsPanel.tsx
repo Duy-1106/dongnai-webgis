@@ -533,14 +533,18 @@ interface ProfileChartDrawerProps {
   onClose: () => void;
 }
 
-// To mau be mat dia hinh 3D theo chi so phu xanh NDVI thuc te
-function ndviSurfaceColor(ndvi: number | null, hBuild: number): { top: string; shade: string } {
-  if (ndvi === null) return { top: "#cbd5e1", shade: "#94a3b8" };
-  if (ndvi < 0.05) return { top: "#38bdf8", shade: "#0284c7" }; // Mat nuoc (Ho Tri An / song)
-  if (hBuild >= 5 || ndvi < 0.22) return { top: "#e2e8f0", shade: "#cbd5e1" }; // Nen do thi / san lap
-  if (ndvi < 0.38) return { top: "#bef264", shade: "#84cc16" }; // Nong nghiep / co thap
-  if (ndvi < 0.55) return { top: "#4ade80", shade: "#16a34a" }; // Cay xanh / vuon cay
-  return { top: "#15803d", shade: "#14532d" }; // Rung tan kin
+// To mau be mat dia hinh 3D theo muc do bien dong lop phu 2020-2025 & mat nuoc
+function changeSurfaceColor(
+  changedPct: number | null,
+  hBuild: number,
+  isWater: boolean
+): { top: string; shade: string } {
+  if (isWater) return { top: "#38bdf8", shade: "#0284c7" }; // Ho / mat nuoc
+  if (hBuild >= 6) return { top: "#e2e8f0", shade: "#cbd5e1" }; // Nen do thi / cong trinh day
+  if (changedPct === null) return { top: "#15803d", shade: "#14532d" }; // Vung on dinh / rung cay
+  if (changedPct >= 50) return { top: "#f59e0b", shade: "#d97706" }; // Bien dong rat manh
+  if (changedPct >= 25) return { top: "#bef264", shade: "#84cc16" }; // Bien dong trung binh
+  return { top: "#4ade80", shade: "#16a34a" }; // It bien dong / phu xanh
 }
 
 export function ProfileChartDrawer({
@@ -557,7 +561,7 @@ export function ProfileChartDrawer({
 
   const [showDem, setShowDem] = useState(true);
   const [showHeight, setShowHeight] = useState(true);
-  const [showNdvi, setShowNdvi] = useState(true);
+  const [showChange, setShowChange] = useState(true);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const samples = data.samples;
@@ -617,7 +621,7 @@ export function ProfileChartDrawer({
   // Chieu 2D cho che do bieu do truc kep
   const xOf2D = (dist: number) => padL + (dist / maxDist) * plotW;
   const yDem2D = (v: number) => padT + plotH - (Math.max(0, v) / maxDem) * plotH;
-  const yNdvi2D = (v: number) => padT + plotH - (Math.max(0, Math.min(1, v)) / 1.0) * plotH;
+  const yChange2D = (v: number) => padT + plotH - (Math.max(0, Math.min(100, v)) / 100) * plotH;
   const yBuild2D = (v: number) => padT + plotH - (Math.max(0, v) / maxBuildH) * (plotH * 0.78);
 
   const demPts2D = samples
@@ -631,9 +635,9 @@ export function ProfileChartDrawer({
         ).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
       : "";
 
-  const ndviPts2D = samples
-    .filter((s) => s.ndvi_2025 !== null)
-    .map((s) => `${xOf2D(s.dist_km).toFixed(1)},${yNdvi2D(s.ndvi_2025 ?? 0).toFixed(1)}`)
+  const changePts2D = samples
+    .filter((s) => s.changed_pct !== null)
+    .map((s) => `${xOf2D(s.dist_km).toFixed(1)},${yChange2D(s.changed_pct ?? 0).toFixed(1)}`)
     .join(" ");
 
   // Re chuot de dong bo vi tri tren ban do (hoac keo xoay 3D)
@@ -815,14 +819,14 @@ export function ProfileChartDrawer({
             Khối nhà 3D
           </button>
           <button
-            onClick={() => setShowNdvi((v) => !v)}
+            onClick={() => setShowChange((v) => !v)}
             className={`rounded-full px-2 py-0.5 font-semibold border transition ${
-              showNdvi
+              showChange
                 ? "border-emerald-400 bg-emerald-50 text-emerald-800"
                 : "border-slate-200 bg-white text-slate-400 line-through"
             }`}
           >
-            Phủ xanh NDVI
+            Biến động đất (%)
           </button>
         </div>
 
@@ -834,8 +838,8 @@ export function ProfileChartDrawer({
               <span className="text-amber-700">DEM {fmt(activeSample.dem_m, 0)}m</span>
             )}
             <span className="text-red-700">Nhà {fmt(activeSample.h_2023_m, 1)}m</span>
-            {activeSample.ndvi_2025 !== null && (
-              <span className="text-emerald-700">NDVI {activeSample.ndvi_2025.toFixed(2)}</span>
+            {activeSample.changed_pct !== null && (
+              <span className="text-emerald-700">Đổi {activeSample.changed_pct.toFixed(1)}%</span>
             )}
           </div>
         ) : (
@@ -900,15 +904,15 @@ export function ProfileChartDrawer({
             );
           })}
 
-          {/* 1. Be mat dia hinh 3D (to mau theo NDVI thuc te tung doan) */}
+          {/* 1. Be mat dia hinh 3D (to mau theo muc bien dong lop phu & mat nuoc) */}
           {samples.slice(0, -1).map((s, i) => {
             const sNext = samples[i + 1];
             const x1 = xWorldOf(i);
             const x2 = xWorldOf(i + 1);
             const y1 = demNorm(s);
             const y2 = demNorm(sNext);
-            const col = showNdvi
-              ? ndviSurfaceColor(s.ndvi_2025, s.h_2023_m)
+            const col = showChange
+              ? changeSurfaceColor(s.changed_pct, s.h_2023_m, s.is_water)
               : { top: "#d97706", shade: "#b45309" };
             const quad = [
               toPt(project3D(x1, y1, zBack)),
@@ -1035,16 +1039,16 @@ export function ProfileChartDrawer({
           })}
 
           {/* Chu giai mau nhanh ben trong goc tren phai khoi 3D */}
-          <g transform="translate(362, 10)">
-            <rect x="0" y="0" width="228" height="19" rx="5" fill="#0f172a" fillOpacity="0.72" />
+          <g transform="translate(342, 10)">
+            <rect x="0" y="0" width="248" height="19" rx="5" fill="#0f172a" fillOpacity="0.72" />
             <rect x="8" y="6" width="7" height="7" rx="1.5" fill="#15803d" />
-            <text x="18" y="12.5" fontSize="8" fill="#e2e8f0">Rừng</text>
-            <rect x="46" y="6" width="7" height="7" rx="1.5" fill="#bef264" />
-            <text x="56" y="12.5" fontSize="8" fill="#e2e8f0">Nông nghiệp</text>
-            <rect x="112" y="6" width="7" height="7" rx="1.5" fill="#38bdf8" />
-            <text x="122" y="12.5" fontSize="8" fill="#e2e8f0">Nước</text>
-            <rect x="150" y="6" width="7" height="7" rx="1.5" fill="#ef4444" />
-            <text x="160" y="12.5" fontSize="8" fill="#e2e8f0">Khối nhà 3D</text>
+            <text x="18" y="12.5" fontSize="8" fill="#e2e8f0">Ổn định</text>
+            <rect x="58" y="6" width="7" height="7" rx="1.5" fill="#f59e0b" />
+            <text x="68" y="12.5" fontSize="8" fill="#e2e8f0">Biến động</text>
+            <rect x="120" y="6" width="7" height="7" rx="1.5" fill="#38bdf8" />
+            <text x="130" y="12.5" fontSize="8" fill="#e2e8f0">Nước</text>
+            <rect x="160" y="6" width="7" height="7" rx="1.5" fill="#ef4444" />
+            <text x="170" y="12.5" fontSize="8" fill="#e2e8f0">Khối nhà 3D</text>
           </g>
         </svg>
       ) : (
@@ -1064,7 +1068,7 @@ export function ProfileChartDrawer({
                   {Math.round(maxDem * t)}m
                 </text>
                 <text x={padL + plotW + 4} y={y + 3} textAnchor="start" fontSize="8.5" fill="#047857">
-                  {t.toFixed(2)}
+                  {Math.round(t * 100)}%
                 </text>
               </g>
             );
@@ -1110,8 +1114,8 @@ export function ProfileChartDrawer({
               );
             })}
 
-          {showNdvi && ndviPts2D && (
-            <polyline points={ndviPts2D} fill="none" stroke="#059669" strokeWidth="2.1" />
+          {showChange && changePts2D && (
+            <polyline points={changePts2D} fill="none" stroke="#059669" strokeWidth="2.1" />
           )}
 
           {activeSample && (
@@ -1125,10 +1129,10 @@ export function ProfileChartDrawer({
                 strokeWidth="1.4"
                 strokeDasharray="3 2"
               />
-              {showNdvi && activeSample.ndvi_2025 !== null && (
+              {showChange && activeSample.changed_pct !== null && (
                 <circle
                   cx={xOf2D(activeSample.dist_km)}
-                  cy={yNdvi2D(activeSample.ndvi_2025)}
+                  cy={yChange2D(activeSample.changed_pct)}
                   r="4"
                   fill="#059669"
                   stroke="#ffffff"
@@ -1155,9 +1159,9 @@ export function ProfileChartDrawer({
         <span>
           DEM: <strong>{data.summary.min_dem_m ?? "—"}–{data.summary.max_dem_m ?? "—"} m</strong> •
           Cao nhà max: <strong className="text-red-700">{data.summary.max_h_2023_m} m</strong> •
-          NDVI TB: <strong className="text-emerald-700">{data.summary.avg_ndvi_2025 ?? "—"}</strong>
+          Biến động TB: <strong className="text-emerald-700">{data.summary.avg_changed_pct !== null ? `${data.summary.avg_changed_pct}%` : "—"}</strong>
         </span>
-        <span>PostGIS (Copernicus DEM + OB 2.5D + Sentinel-2 NDVI)</span>
+        <span>PostGIS (Copernicus DEM + OB 2.5D + Biến động 1 km)</span>
       </div>
     </div>
   );

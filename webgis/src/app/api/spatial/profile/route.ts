@@ -12,8 +12,8 @@ export interface ProfileSamplePoint {
   dem_m: number | null;
   h_2023_m: number;
   vol_2025_k_m3: number;
-  ndvi_2020: number | null;
-  ndvi_2025: number | null;
+  changed_pct: number | null;
+  is_water: boolean;
 }
 
 export interface SpatialProfileResponse {
@@ -23,7 +23,7 @@ export interface SpatialProfileResponse {
     min_dem_m: number | null;
     max_dem_m: number | null;
     max_h_2023_m: number;
-    avg_ndvi_2025: number | null;
+    avg_changed_pct: number | null;
     districts: string[];
   };
   samples: ProfileSamplePoint[];
@@ -87,12 +87,12 @@ export async function POST(req: NextRequest) {
          p.total_km,
          ROUND(ST_Y(p.pt)::numeric, 5)::float AS lat,
          ROUND(ST_X(p.pt)::numeric, 5)::float AS lng,
-         COALESCE(e.unit_name, u.unit_name, d.unit_name) AS unit_name,
+         COALESCE(u.unit_name, h.unit_name, d.unit_name) AS unit_name,
          u.dem_m::float AS dem_m,
          COALESCE(u.h_2023, 0)::float AS h_2023_m,
          ROUND((COALESCE(u.vol_2025, 0) / 1000.0)::numeric, 1)::float AS vol_2025_k_m3,
-         e.ndvi_2020::float AS ndvi_2020,
-         e.ndvi_2025::float AS ndvi_2025
+         h.changed_pct::float AS changed_pct,
+         (w.gid IS NOT NULL) AS is_water
        FROM pts p
        LEFT JOIN LATERAL (
          SELECT unit_name, dem_m, h_2023, vol_2025
@@ -101,11 +101,17 @@ export async function POST(req: NextRequest) {
          LIMIT 1
        ) u ON TRUE
        LEFT JOIN LATERAL (
-         SELECT unit_name, ndvi_2020, ndvi_2025
-         FROM ecology_grid_1km e0
-         WHERE ST_Intersects(e0.geom, p.pt)
+         SELECT unit_name, changed_pct
+         FROM change_hotspots_1km h0
+         WHERE ST_Intersects(h0.geom, p.pt)
          LIMIT 1
-       ) e ON TRUE
+       ) h ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT gid
+         FROM osm_lakes_ref w0
+         WHERE ST_Intersects(w0.geom, p.pt)
+         LIMIT 1
+       ) w ON TRUE
        LEFT JOIN LATERAL (
          SELECT unit_name
          FROM v_districts_summary d0
@@ -128,12 +134,13 @@ export async function POST(req: NextRequest) {
       dem_m: r.dem_m !== null && r.dem_m !== undefined ? Number(r.dem_m) : null,
       h_2023_m: Number(r.h_2023_m ?? 0),
       vol_2025_k_m3: Number(r.vol_2025_k_m3 ?? 0),
-      ndvi_2020: r.ndvi_2020 !== null && r.ndvi_2020 !== undefined ? Number(r.ndvi_2020) : null,
-      ndvi_2025: r.ndvi_2025 !== null && r.ndvi_2025 !== undefined ? Number(r.ndvi_2025) : null,
+      changed_pct:
+        r.changed_pct !== null && r.changed_pct !== undefined ? Number(r.changed_pct) : null,
+      is_water: Boolean(r.is_water),
     }));
 
     const dems = samples.map((s) => s.dem_m).filter((v): v is number => v !== null);
-    const ndvis = samples.map((s) => s.ndvi_2025).filter((v): v is number => v !== null);
+    const chgs = samples.map((s) => s.changed_pct).filter((v): v is number => v !== null);
     const districtSet = new Set<string>();
     for (const s of samples) {
       if (s.unit_name) districtSet.add(s.unit_name);
@@ -146,8 +153,8 @@ export async function POST(req: NextRequest) {
         min_dem_m: dems.length ? Number(Math.min(...dems).toFixed(1)) : null,
         max_dem_m: dems.length ? Number(Math.max(...dems).toFixed(1)) : null,
         max_h_2023_m: Number(Math.max(0, ...samples.map((s) => s.h_2023_m)).toFixed(1)),
-        avg_ndvi_2025: ndvis.length
-          ? Number((ndvis.reduce((a, b) => a + b, 0) / ndvis.length).toFixed(3))
+        avg_changed_pct: chgs.length
+          ? Number((chgs.reduce((a, b) => a + b, 0) / chgs.length).toFixed(1))
           : null,
         districts: Array.from(districtSet),
       },

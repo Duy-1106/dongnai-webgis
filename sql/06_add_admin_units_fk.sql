@@ -87,10 +87,4 @@ BEGIN
             ADD CONSTRAINT fk_urban_3d_unit
             FOREIGN KEY (unit_gid) REFERENCES admin_units(unit_gid);
     END IF;
-
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_ecology_grid_unit') THEN
-        ALTER TABLE ecology_grid_1km
-            ADD CONSTRAINT fk_ecology_grid_unit
-            FOREIGN KEY (unit_gid) REFERENCES admin_units(unit_gid);
-    END IF;
 END $$;

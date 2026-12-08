@@ -16,12 +16,11 @@
 
 ## 1. Giới thiệu & Mục tiêu
 
-Hệ thống WebGIS mã nguồn mở phục vụ giám sát, phân tích và trực quan hóa biến động lớp phủ đất toàn tỉnh **Đồng Nai** (~586.853 ha, 11 đơn vị hành chính cấp huyện/TP theo ranh giới trước sáp nhập 2025) trong chuỗi thời gian **6 năm liên tiếp (2020–2025)** ở độ phân giải không gian **10 m**, kết hợp các mô-đun phân tích chuyên sâu:
-- **Phân loại 5 nhóm lớp phủ đất** từ ảnh vệ tinh Sentinel-2 SR bằng thuật toán học máy **Random Forest (150 cây)** trên Google Earth Engine (đối sánh định lượng với SVM và CART).
-- **Giám sát đô thị 3D đa thời gian** (Google Open Buildings 2.5D Temporal V1 đối chiếu độc lập với JRC GHSL R2023A và địa hình nổi Copernicus DEM).
-- **Giám sát Sức khỏe Sinh thái (EHI / NDVI / NDWI)** & **Định giá Dịch vụ Hệ sinh thái (ESV)** theo 2 bộ hệ số *Costanza et al. (1997, 2014)* kèm kiểm định độ nhạy `CS` (*Kreuter et al., 2001*).
-- **Dự báo xu thế lớp phủ năm 2030** theo mô hình **Chuỗi Markov bậc 1** ($A_{2030} = A_{2025} \times P_{2020 \to 2025}$).
-- **Phân tích không gian PostGIS thời gian thực:** Khoanh vùng AOI (bán kính / đa giác / tải tệp `.geojson` với `ST_Intersects`) và **Mặt cắt khối 3D dọc tuyến** (`ST_LineInterpolatePoint`) chồng đồng thời địa hình DEM, chiều cao công trình 3D và độ phủ xanh NDVI.
+Hệ thống WebGIS mã nguồn mở phục vụ giám sát, phân tích và trực quan hóa biến động lớp phủ đất toàn tỉnh **Đồng Nai** (`586.852,7 ha`, 11 đơn vị hành chính cấp huyện/TP theo ranh giới trước sáp nhập 2025) trong chuỗi thời gian **6 năm liên tiếp (2020–2025)** ở độ phân giải không gian **10 m**, tập trung vào các trọng tâm:
+- **Phân loại 5 nhóm lớp phủ đất** từ ảnh vệ tinh Sentinel-2 SR (lọc mây *Cloud Score+* `cs ≥ 0,60`, 12 đặc trưng phổ & DEM) bằng thuật toán học máy **Random Forest (150 cây)** trên Google Earth Engine (đối sánh định lượng với SVM và CART).
+- **Phân tích biến động đa thời gian (2020–2025):** Ma trận chuyển đổi 5×5 cho đủ 15 cặp năm, biểu đồ luồng **Sankey**, xếp hạng 11 huyện/TP, lưới **điểm nóng biến động 1 km** và **kiểm định độc lập 100 điểm** trên ảnh lịch sử Google Earth Pro theo *Olofsson et al. (2014)*.
+- **Giám sát đô thị 3D đa thời gian:** Kết hợp *Google Open Buildings 2.5D Temporal V1* (`2020–2023` thực tế, `2024–2025` mô phỏng kết hợp), đối chiếu độc lập với *JRC GHSL R2023A* trên nền địa hình nổi *Copernicus DEM*.
+- **Phân tích không gian PostGIS thời gian thực:** Khoanh vùng **AOI** (bán kính / đa giác / tải tệp `.geojson` với `ST_Intersects` & `ST_Intersection`) và **Mặt cắt khối 3D dọc tuyến** (`ST_LineInterpolatePoint`) chồng đồng thời địa hình DEM, chiều cao công trình 3D và độ phủ xanh NDVI.
 
 ---
 
@@ -30,13 +29,13 @@ Hệ thống WebGIS mã nguồn mở phục vụ giám sát, phân tích và tr�
 ```mermaid
 flowchart LR
     subgraph L1["1. Viễn thám & Học máy"]
-        GEE["Google Earth Engine\nSentinel-2 10m (2020–2025)\nOB 2.5D • GHSL • DEM • NDVI"]
+        GEE["Google Earth Engine\nSentinel-2 10m (2020–2025)\nOB 2.5D • GHSL • DEM"]
         PY["Python / GDAL / SQL\nRF vs SVM vs CART\nThống kê & Điểm nóng 1km"]
         GEE --> PY
     end
 
     subgraph L2["2. Lưu trữ Không gian (Neon Cloud)"]
-        PG[("PostgreSQL 16 / PostGIS\n15 bảng • 13 FK • 4 View\nChỉ mục không gian GiST")]
+        PG[("PostgreSQL 16 / PostGIS\n13 bảng cốt lõi • 11 FK • 2 View\nChỉ mục không gian GiST")]
     end
 
     subgraph L3["3. Máy chủ Bản đồ OGC (Railway Docker)"]
@@ -44,7 +43,7 @@ flowchart LR
     end
 
     subgraph L4["4. Ứng dụng WebGIS (Vercel HTTPS)"]
-        WEB["Next.js 16 • React 19 • TS\nLeaflet 2D (Canvas 60FPS)\nMapLibre GL JS 3D\n11 REST API • Reverse Proxy CDN"]
+        WEB["Next.js 16 • React 19 • TS\nLeaflet 2D • MapLibre GL JS 3D\n9 REST API • Reverse Proxy CDN"]
     end
 
     PY --> PG
@@ -58,7 +57,7 @@ flowchart LR
 
 ## 3. Kết quả thực nghiệm chính
 
-### 3.1. Đối sánh 3 thuật toán học máy (Tập mẫu độc lập: 1.079 train / 471 validation)
+### 3.1. Đối sánh 3 thuật toán học máy (Chia khối không gian 2 km: 1.079 train / 471 test)
 
 | Thuật toán | Thời gian (s) | OA (%) | Kappa | Macro-F1 (%) | F1 Đô thị | F1 Nông nghiệp | F1 Rừng/CLN | F1 Mặt nước | F1 Đất trống |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -66,36 +65,33 @@ flowchart LR
 | **SVM (RBF kernel)** | 31,63 | 88,54 | 0,8469 | 86,89 | 87,70 | **83,30** | 93,70 | 100,00 | **69,80** |
 | **CART (Decision Tree)** | 28,56 | 83,44 | 0,7782 | 80,68 | 79,00 | 71,90 | 92,70 | 100,00 | 59,80 |
 
-> Kết quả nhất quán với các công trình quốc tế và trong nước (Thanh Noi & Kappas, 2018; Journal of Geomatics, 2023; Nguyen et al., 2025): các mô hình tập hợp cây (**RF**) và nhân phi tuyến (**SVM**) đạt độ chính xác cao và ổn định vượt trội so với cây quyết định đơn lẻ (**CART**) trên ảnh đa phổ Sentinel-2 10 m.
+### 3.2. Biến động 5 nhóm lớp phủ toàn tỉnh (2020–2025, tổng hợp lệ `586.852,7 ha`)
 
-### 3.2. Biến động 5 nhóm lớp phủ toàn tỉnh (2020–2025) & Dự báo Markov 2030
+| Nhóm lớp phủ | 2020 (ha / %) | 2025 (ha / %) | Biến động 20–25 (ha) | Tăng / giảm (%) |
+|---|---:|---:|---:|---:|
+| **1. Đất xây dựng/đô thị** | 58.159,2 *(9,91%)* | **64.282,7** *(10,95%)* | **+6.123,6** | **+10,53%** |
+| **2. Đất nông nghiệp** | 94.363,4 *(16,08%)* | **89.315,1** *(15,22%)* | **-5.048,3** | **-5,35%** |
+| **3. Rừng/cây lâu năm** | 325.325,0 *(55,44%)* | **339.718,8** *(57,89%)* | **+14.393,8** | **+4,42%** |
+| **4. Mặt nước** | 41.435,9 *(7,06%)* | **43.090,5** *(7,34%)* | **+1.654,6** | **+3,99%** |
+| **5. Đất trống/thảm phủ thấp** | 67.568,4 *(11,51%)* | **50.445,6** *(8,60%)* | **-17.122,8** | **-25,34%** |
 
-| Nhóm lớp phủ | 2020 (ha / %) | 2025 (ha / %) | Biến động 20–25 (ha) | Dự báo 2030* (ha / %) | Δ 25–30* (ha) |
-|---|---:|---:|---:|---:|---:|
-| **1. Đất xây dựng/đô thị** | 58.159,2 *(9,91%)* | **64.282,7** *(10,95%)* | **+6.123,6** | 67.252,2 *(11,46%)* | +2.969,5 |
-| **2. Đất nông nghiệp** | 94.363,4 *(16,08%)* | **89.315,1** *(15,22%)* | **-5.048,3** | 85.378,9 *(14,55%)* | -3.936,2 |
-| **3. Rừng/cây lâu năm** | 325.325,0 *(55,44%)* | **339.718,8** *(57,89%)* | **+14.393,8** | 342.610,9 *(58,38%)* | +2.892,1 |
-| **4. Mặt nước** | 41.435,9 *(7,06%)* | **43.090,5** *(7,34%)* | **+1.654,6** | 44.540,9 *(7,59%)* | +1.450,4 |
-| **5. Đất trống/thảm phủ thấp** | 67.568,4 *(11,51%)* | **50.445,6** *(8,60%)* | **-17.122,8** | 47.069,8 *(8,02%)* | -3.375,8 |
-
-*\*Kịch bản mô phỏng xu thế cơ sở Chuỗi Markov bậc 1 tính từ ma trận chuyển đổi thực nghiệm 2020→2025, chưa gồm biến số quy hoạch đột biến sau năm 2025.*
-
-### 3.3. Nổi bật theo 11 đơn vị hành chính, Đô thị 3D & Sinh thái ESV
+### 3.3. Nổi bật theo 11 đơn vị hành chính, Kiểm định độc lập & Đô thị 3D
 - **Biến động mạnh nhất:** **#1 Huyện Long Thành (`41,04%`, +3.840,0 ha đô thị mới)**, **#2 Huyện Trảng Bom (`38,68%`)**, **#3 Huyện Xuân Lộc (`38,00%`)**.
-- **Ổn định nhất (giữ rừng tốt nhất):** **#11 Huyện Vĩnh Cửu (`12,94%`, +4.979,2 ha rừng/CLN ròng)** và **#10 Huyện Tân Phú (`16,10%`, +2.962,8 ha)**.
+- **Ổn định nhất:** **#11 Huyện Vĩnh Cửu (`12,94%`, +4.979,2 ha rừng/CLN ròng)** và **#10 Huyện Tân Phú (`16,10%`, +2.962,8 ha)**.
+- **Ba luồng chính chuyển sang đất xây dựng (2020–2025):** Nông nghiệp → Đô thị (`8.434,0 ha`), Đất trống → Đô thị (`5.905,1 ha`) và Rừng/CLN → Đô thị (`5.411,0 ha`) — tổng `19.750,1 ha`.
+- **Kiểm định phát hiện biến động độc lập (100 điểm Google Earth Pro, Olofsson 2014):** `27 TP`, `39 TN`, `33 FP`, `1 FN`; **Recall `96,43%`**, **OA hiệu chỉnh theo trọng số diện tích đạt `84,03%`** (CI 95%: `77,01–91,05%`).
 - **Đô thị 3D (3.752 ô 1 km, 437 ô tăng trưởng mạnh):** Khối tích xây dựng ước tính (OB 2.5D) tăng từ **`804,09` (2020) → `827,71` (2023, thực tế) → `855,09 triệu m³` (2025, mô phỏng kết hợp)**; đối chiếu độc lập **JRC GHSL R2023A** tăng **`1.188,01 → 1.234,69 triệu m³`**.
-- **Sinh thái & ESV (5.866 ô 1 km):** EHI trung bình toàn tỉnh **`63,6 / 100`**, **`145` điểm nóng suy giảm** (`85` ô nghiêm trọng); tổng ESV 2025 đạt **`$1.067,92M/năm`** *(Costanza 1997)* / **`$2.864,73M/năm`** *(Costanza 2014)*; tổn thất ESV trực tiếp do đô thị hóa **`-$11,64M/năm`**; kiểm định độ nhạy **mọi lớp phủ `CS < 1`** (Rừng `0,6385`, Mặt nước `0,3429`).
 
 ---
 
 ## 4. Tính năng nổi bật của WebGIS
 
-- **Bản đồ 2D Đa thời gian (`Leaflet.js`):** Chuỗi lớp phủ 10 m `2020–2025` (nút phát tự động), bản đồ biến động, **Kéo rèm so sánh (Swipe)** & **2 Bản đồ đồng bộ**, 4 bản đồ nền + lớp tham khảo OSM (Giao thông, Sông hồ, Địa hình Hillshade), tìm kiếm đường phố/địa danh, đo khoảng cách & diện tích cầu WGS84, truy vấn điểm 10 m (`Identify`).
+- **Bản đồ 2D Đa thời gian (`Leaflet.js`):** Chuỗi lớp phủ 10 m `2020–2025` (nút phát tự động), bản đồ biến động, **Kéo rèm so sánh (Swipe)** & **2 Bản đồ đồng bộ**, điểm nóng biến động 1 km (`≥25% / ≥40% / ≥60%`), 4 bản đồ nền + lớp tham khảo OSM (2.755 đoạn đường, 151 sông/suối, 139 hồ, địa hình Hillshade), tìm kiếm PostGIS + Nominatim, đo khoảng cách & diện tích cầu WGS84, truy vấn điểm 10 m (`Identify`).
 - **Bản đồ 3D Đa thời gian (`MapLibre GL JS`):** 4 chế độ gồm **Lớp phủ 3D thuần** (phủ lớp 10 m lên địa hình 3D, ẩn cột), **Khối tích (m³)**, **Chiều cao nhà (m)**, **Tăng trưởng mạnh (437 ô)**; chỉnh độ phóng đại trục Z & địa hình, xoay ±45°, đổi góc nghiêng, **Tự xoay 360° (*Auto-Orbit*)**.
 - **Phân tích Không gian PostGIS thời gian thực:**
-  - **Khoanh vùng AOI (`ST_Intersects` / `ST_Intersection`):** Chấm bán kính (`1 / 2 / 5 / 10 km`), vẽ đa giác tự do hoặc tải tệp `.geojson` dự án → cắt trực tiếp 6 bảng PostGIS trả về diện tích, tỷ lệ huyện, khối tích 3D, EHI/NDVI, điểm nóng và chiều dài đường/hồ OSM nằm trong vùng.
+  - **Khoanh vùng AOI (`ST_Intersects` / `ST_Intersection`):** Chấm bán kính (`1 / 2 / 5 / 10 km`), vẽ đa giác tự do hoặc tải tệp `.geojson` dự án → truy vấn trực tiếp PostGIS trả về diện tích, tỷ lệ chồng lấn huyện, khối tích 3D, điểm nóng biến động (`+ha` đô thị mới, `-ha` mất rừng/CLN) và hạ tầng OSM trong vùng.
   - **Mặt cắt khối 3D dọc tuyến (`ST_LineInterpolatePoint`):** Kẻ tuyến bất kỳ để dựng **Khối cắt lát 3D tương tác** xoay tự do (chồng đồng thời Địa hình DEM + Khối nhà 3D + Phủ xanh NDVI), chuyển nhanh sang Biểu đồ 2D, rê chuột đồng bộ chấm tọa độ trên bản đồ.
-- **Thống kê, Sinh thái & Xuất báo cáo:** 4 tab (*Diễn biến + Dự báo Markov 2030*, *Ma trận 5×5 + Sankey*, *Xếp hạng 11 Huyện*, *Sinh thái EHI/ESV + Độ nhạy CS*), lớp bản đồ EHI vẽ bằng **Canvas 60 FPS** đổi năm tức thì, nút xuất **CSV** & **Báo cáo PDF chuẩn A4**, giao diện responsive riêng 2 hàng dễ bấm trên điện thoại.
+- **Thống kê & Xuất báo cáo A4:** 3 tab tập trung (*Diễn biến*, *Ma trận 5×5 + Sankey*, *Xếp hạng 11 Huyện*), xuất dữ liệu **CSV** và khung xem trước **Báo cáo chuẩn A4** có biểu trưng tỉnh Đồng Nai với 2 nút tách biệt **Lưu về máy (PDF)** & **In báo cáo (A4)**; giao diện responsive tối ưu 2 hàng trên điện thoại.
 
 ---
 
@@ -103,13 +99,13 @@ flowchart LR
 
 | Bộ dữ liệu | Nguồn & Mã tập dữ liệu | Giấy phép |
 |---|---|---|
-| Ảnh vệ tinh phân loại 10 m & NDVI/NDWI | ESA Copernicus Sentinel-2 SR (`COPERNICUS/S2_SR_HARMONIZED`) | Copernicus Open Access |
+| Ảnh vệ tinh phân loại 10 m & Cloud Score+ | ESA Copernicus Sentinel-2 SR (`COPERNICUS/S2_SR_HARMONIZED`) | Copernicus Open Access |
+| Nhãn tham chiếu đồng thuận phân loại | ESA WorldCover v100/v200 & Google Dynamic World V1 | CC BY 4.0 |
 | Ranh giới hành chính Đồng Nai (11 huyện/TP) | GADM v4.1 (Global Administrative Areas) | Academic / Non-commercial |
 | Đường giao thông, sông suối, hồ chứa | OpenStreetMap (Overpass API) | ODbL 1.0 |
 | Chiều cao & khối tích công trình 3D (2020–2023) | Google Open Buildings 2.5D Temporal V1 (`GOOGLE/Research/open-buildings-temporal/v1`) | CC BY 4.0 |
 | Khối tích xây dựng đối chiếu (2020 & 2025) | JRC GHSL R2023A (`JRC/GHSL/P2023A/GHS_BUILT_V`) | CC BY 4.0 |
 | Địa hình số DEM & Địa hình nổi 3D | Copernicus DEM GLO-30 (`COPERNICUS/DEM/GLO30`) & Mapzen Terrarium | Copernicus / Open Data |
-| Hệ số định giá dịch vụ hệ sinh thái ESV | Costanza et al. (1997, *Nature* 387) & Costanza et al. (2014, *GEC* 26) | Trích dẫn khoa học |
 
 ---
 
@@ -119,22 +115,21 @@ flowchart LR
 dongnai-webgis/
 ├── data/
 │   ├── 01_raw/                  # Dữ liệu OSM thô & xuất 3D GEE (1 km)
-│   ├── 03_processed/            # 6 GeoTIFF lớp phủ 10m, 1 GeoTIFF biến động, hotspots, NDVI
+│   ├── 03_processed/            # 6 GeoTIFF lớp phủ 10m, 1 GeoTIFF biến động, hotspots
 │   └── 04_stats/                # CSV thống kê diện tích, xếp hạng 11 huyện, ma trận chuyển đổi
-├── docs/                        # Hồ sơ tổng hợp báo cáo & sơ đồ ERD / Use Case
-├── gee_scripts/                 # Script Google Earth Engine xuất dữ liệu 3D & Sinh thái
+├── gee_scripts/                 # Script Google Earth Engine xuất dữ liệu 3D & lớp phủ
 ├── geoserver/                   # Dockerfile GeoServer Cloud (GDAL pyramids + auto_publish_cloud.py)
 ├── geoserver_styles/            # 8 tệp định kiểu màu SLD chuẩn OGC
 ├── python_scripts/              # Phân tích biến động, tải OSM, xuất bản GeoServer local
-├── sql/                         # 6 tệp SQL khởi tạo 15 bảng, 13 FK, 4 View & chỉ mục GiST
+├── sql/                         # Script SQL khởi tạo bảng, khóa ngoại FK, View & chỉ mục GiST
 ├── railway.json                 # Cấu hình build Docker cho Railway Cloud
 └── webgis/                      # Ứng dụng Next.js 16 + React 19 + TypeScript (Vercel)
     ├── public/                  # Logo tỉnh Đồng Nai & MapLibre GL worker
     ├── scripts/                 # Script nạp PostGIS & di trú lên Neon Cloud
     └── src/
-        ├── app/api/             # 11 REST API Route (stats, urban3d, ecology, spatial/aoi, profile...)
-        ├── components/          # DongNaiMap, DualSyncMap, Urban3DMap, AnalyticsPanel, EcologyPanel, SpatialToolsPanel...
-        ├── lib/db.ts            # Kết nối Pool PostgreSQL/PostGIS (Local & Cloud SSL)
+        ├── app/api/             # 9 REST API Route (overview, districts, stats, hotspots, identify, search, urban3d, spatial/aoi, spatial/profile)
+        ├── components/          # DongNaiMap, DualSyncMap, Urban3DMap, AnalyticsPanel, SpatialToolsPanel...
+        ├── lib/                 # db.ts (PostgreSQL/PostGIS Pool), reportPdf.ts (Xuất PDF A4 trực tiếp)
         └── types/webgis.ts      # Khai báo kiểu TypeScript toàn hệ thống
 ```
 
@@ -164,12 +159,9 @@ npm run dev
 
 ## 8. Tài liệu tham khảo tiêu biểu
 
-1. **Thanh Noi, P., & Kappas, M. (2018).** Comparison of Random Forest, k-Nearest Neighbor, and Support Vector Machine Classifiers for Land Cover Classification Using Sentinel-2 Imagery. *Sensors*, 18(1), 18. DOI: [10.3390/s18010018](https://doi.org/10.3390/s18010018)
-2. **Journal of Geomatics (2023).** Evaluation of Machine Learning Classifiers on Google Earth Engine with Sentinel-2 Imagery. *Journal of Geomatics*, 17(2). DOI: [10.58825/jog.2023.17.2.96](https://doi.org/10.58825/jog.2023.17.2.96)
-3. **Nguyen, T. T., Nguyen, N. T., & Nguyen, H. N. (2025).** Phân tích biến động sử dụng đất và mở rộng đất xây dựng khu vực phía đông TP. Hồ Chí Minh giai đoạn 2019–2025 dựa trên ảnh vệ tinh Sentinel-2 và công nghệ học máy. DOI: [10.71254/pxtmfv37](https://doi.org/10.71254/pxtmfv37)
-4. **Costanza, R., et al. (1997).** The value of the world's ecosystem services and natural capital. *Nature*, 387(6630), 253–260.
-5. **Costanza, R., et al. (2014).** Changes in the global value of ecosystem services. *Global Environmental Change*, 26, 152–158.
-6. **Kreuter, U. P., Harris, H. G., Matlock, M. D., & Lacey, R. E. (2001).** Change in ecosystem service values in the San Antonio area, Texas. *Ecological Economics*, 39(3), 333–346.
-7. **Sirko, W., et al. (2023).** High-Resolution Building and Road Detection from Sentinel-2 (Google Open Buildings 2.5D Temporal Dataset). *arXiv:2310.11622*.
-8. **Pesaresi, M., & Politis, P. (2023).** GHS-BUILT-V R2023A — GHS built-up volume grids derived from Sentinel-2 and Landsat. *European Commission, JRC*.
-9. **Gorelick, N., et al. (2017).** Google Earth Engine: Planetary-scale geospatial analysis for everyone. *Remote Sensing of Environment*, 202, 18–27.
+1. **Breiman, L. (2001).** Random forests. *Machine Learning*, 45, 5–32. DOI: [10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+2. **Olofsson, P., et al. (2014).** Good practices for estimating area and assessing accuracy of land change. *Remote Sensing of Environment*, 148, 42–57. DOI: [10.1016/j.rse.2014.02.015](https://doi.org/10.1016/j.rse.2014.02.015)
+3. **Gorelick, N., et al. (2017).** Google Earth Engine: Planetary-scale geospatial analysis for everyone. *Remote Sensing of Environment*, 202, 18–27. DOI: [10.1016/j.rse.2017.06.031](https://doi.org/10.1016/j.rse.2017.06.031)
+4. **Thanh Noi, P., & Kappas, M. (2018).** Comparison of Random Forest, k-Nearest Neighbor, and Support Vector Machine Classifiers for Land Cover Classification Using Sentinel-2 Imagery. *Sensors*, 18(1), 18. DOI: [10.3390/s18010018](https://doi.org/10.3390/s18010018)
+5. **Sirko, W., et al. (2023).** High-Resolution Building and Road Detection from Sentinel-2 (Google Open Buildings 2.5D Temporal Dataset). *arXiv:2310.11622*.
+6. **Pesaresi, M., & Politis, P. (2023).** GHS-BUILT-V R2023A — GHS built-up volume grids derived from Sentinel-2 and Landsat. *European Commission, JRC*.
